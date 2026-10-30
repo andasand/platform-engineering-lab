@@ -145,6 +145,7 @@ ConvertTo-Json -InputObject $rows -Compress
         try:
             if self.session_id:
                 self._aws('ssm', 'terminate-session', '--session-id', self.session_id)
+                self.session_id = None
         finally:
             if self.process is not None:
                 if os.name == 'nt':

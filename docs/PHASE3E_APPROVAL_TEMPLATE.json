@@ -1,0 +1,76 @@
+{
+  "baseline": {
+    "api_sha256": "3bcca051542de401bc68b04ed2bf37a9895e662d1d23d7b23d331eafb0149858",
+    "column_ok": true,
+    "constraint_ok": true,
+    "count": 7,
+    "records": [
+      {
+        "digest": "<fresh remote SHA-256>",
+        "id": 1
+      },
+      {
+        "digest": "<fresh remote SHA-256>",
+        "id": 2
+      },
+      {
+        "digest": "<fresh remote SHA-256>",
+        "id": 3
+      },
+      {
+        "digest": "<fresh remote SHA-256>",
+        "id": 6
+      },
+      {
+        "digest": "<fresh remote SHA-256>",
+        "id": 10
+      },
+      {
+        "digest": "<fresh remote SHA-256>",
+        "id": 12
+      },
+      {
+        "digest": "<fresh remote SHA-256>",
+        "id": 13
+      }
+    ],
+    "revision": "be5fd6dec0cb85f9f3199944a45f0390b12b982c",
+    "schema_sha256": "<fresh schema SHA-256>",
+    "services": []
+  },
+  "code_sha256": {
+    "collectors/windows_security/collector.py": "5671da6c1809da70369729eee54b01691db358dc86aa204bdf30a55f0d4632fb",
+    "collectors/windows_security/local_transport.py": "0233d18887aac6cc624199ac5bd7537dce2c305418e78a2ae19c2f8b1f666f2b",
+    "collectors/windows_security/phase3b.py": "b937bca3063f322180a7e6b9403d8a2643f68a281122b9cc0198e190ca87c7e9",
+    "collectors/windows_security/phase3e.py": "4f451af3b0cfea17d38b57ab580d37e4ebbc35aca29b80efc5e5a0d6dd42faf7",
+    "collectors/windows_security/phase3e_live.py": "320ff819eb354c83004af358c27f6131287fa338de8ee55c93c7ed6dffb74679",
+    "collectors/windows_security/phase3e_metadata.ps1": "18f2b15f39e5425e330dd3a6f347acf9d3c50de48788bbc9c400522b3626de59",
+    "collectors/windows_security/phase3e_remote.py": "50915986a9e8ceddc8316d897832af13350fd4ca97527b14d63b2037b5d607e2",
+    "collectors/windows_security/read_security_events.ps1": "7cd5a96c4f7c831e8f209c1c2f82cea15d5cbf2db5067dfe765a336d4df1f134",
+    "collectors/windows_security/security_metadata.ps1": "718c9d4d9278df36905ebf2deb3e2099d81e3680004575fc9dd7ac9661419070",
+    "collectors/windows_security/ssm_transport.py": "656e062c67d20ed0fe5eea06ab939c25dbb21be2b5c8c958b28ffef96ed09f7c",
+    "collectors/windows_security/windows_events.py": "7e84708ff0b4b4d3326e5631431956c5672a5926ee116ef48007cb4992456bcb"
+  },
+  "destination": {
+    "account": "598387452073",
+    "instance": "i-0ae38585502b57a05",
+    "port": 8002,
+    "profile": "platform-lab",
+    "region": "us-east-2"
+  },
+  "generation": "phase3e-<new-random-id>",
+  "host_alias": "<assigned nonidentifying alias>",
+  "max_events": 10,
+  "quiet_window_confirmed": false,
+  "recovery": {
+    "archive_path": "<existing approved encrypted archive>",
+    "archive_sha256": "<SHA-256>",
+    "baseline_sha256": "<baseline_digest from approved snapshot>",
+    "encrypted": false,
+    "isolated_restore_verified": false,
+    "restore_evidence_path": "<existing approved restore JSON>",
+    "restore_evidence_sha256": "<SHA-256>"
+  },
+  "scope": "phase3e-one-shot-v1",
+  "state_dir": "<absolute new directory under LOCALAPPDATA/PlatformEngineeringLab/phase3e>"
+}

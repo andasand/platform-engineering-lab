@@ -272,6 +272,109 @@ class IngestorIntegrationTests(unittest.TestCase):
             accepted.append(payload['event_type'])
         self.assertEqual(accepted, ['windows.logon_success', 'windows.logon_failure', 'windows.process_created'])
 
+    def test_phase3e_one_shot_metadata_to_postgres_and_remote_verifier(self):
+        # Production verifier SQL/normalization against the guarded disposable DB;
+        # all Windows, AWS, service-inspect and Prometheus boundaries are fakes.
+        import io
+        from types import SimpleNamespace
+        from collectors.windows_security import phase3e, phase3e_live, phase3e_remote
+        client = self.client
+        def fake_command(argv):
+            if any(value.startswith('exec psql') for value in argv):
+                with psycopg.connect(DSN, autocommit=True) as conn:
+                    with conn.cursor() as cur:
+                        cur.execute(argv[-1], prepare=False)
+                        result = None
+                        while True:
+                            if cur.description is not None:
+                                result = json.dumps(cur.fetchone()[0])
+                            if not cur.nextset():
+                                break
+                        return result
+            if argv[:3] == ['git','-C',str(ROOT)]:
+                return phase3e_live.REVISION
+            if argv[0:2] == ['docker','inspect']:
+                return '|'.join(json.dumps(v) for v in ['a'*64,'b'*64,'running','healthy','2026-10-30T00:00:00Z',0,[]])
+            if argv[-3:-1] == ['ps','-q']:
+                return 'a'*64
+            raise AssertionError('Unexpected synthetic verifier command')
+        def open_metrics(url, timeout):
+            self.assertEqual(url,'http://127.0.0.1:9090/api/v1/targets?state=active')
+            return io.BytesIO(json.dumps({'data': {'activeTargets': [
+                {'labels': {'job': job}, 'health': 'up', 'lastError': '',
+                 'lastScrape': datetime.now(timezone.utc).isoformat()}
+                for job in ('eventflow','log-ingestor')]}}).encode())
+        class DatabaseBackend(phase3e_live.LiveBackend):
+            captures=0
+            lost=False
+            def authorize(self): pass
+            def local_preflight(self,path): pass
+            def check_identity(self,alias,generation): pass
+            def check_state_access(self,path): pass
+            def remote(self,expected=None): return phase3e_remote.snapshot(expected or {})
+            def preflight(self): return self.remote()
+            def capture(self,cutoff,limit):
+                self.captures+=1
+                return [dict(metadata=dict(provider='Microsoft-Windows-Security-Auditing',channel='Security',
+                            event_id=event_id,record_id=number,timestamp='2026-10-30T19:00:00.1234567Z',
+                            **({'logon_type':2} if event_id!=4688 else {})),
+                            bookmark=f'<BookmarkList><Bookmark Channel="Security" RecordId="{number}"/></BookmarkList>')
+                        for number,event_id in ((1,4624),(2,4688))]
+            def sender_ready(self,timeout): return client.get('/ready').json()['capabilities']['source_event_id']=='v1'
+            def send(self,payload,timeout):
+                response=client.post('/events',json=payload);response.raise_for_status()
+                if not self.lost:
+                    self.lost=True
+                    raise TimeoutError('fabricated lost ACK after commit')
+                return response.json()
+            def close(self): return True
+        from datetime import datetime, timezone
+        with tempfile.TemporaryDirectory() as folder, \
+             patch.object(phase3e_remote,'command',side_effect=fake_command), \
+             patch.object(phase3e_remote,'ROOT',str(ROOT)), \
+             patch.object(phase3e_remote,'build_opener',return_value=SimpleNamespace(open=open_metrics)), \
+             patch('collectors.windows_security.windows_events.REAL_COLLECTION_APPROVED',True):
+            backend=DatabaseBackend(Path('unused'),'a'*64)
+            result=phase3e.run_trial(Path(folder)/'fresh','phase3e-db-fixture','phase3e-'+uuid.uuid4().hex,
+                                    backend,now=lambda:datetime(2026,10,30,20,tzinfo=timezone.utc))
+            self.assertEqual(result['status'],'success',result)
+            self.assertEqual(result['posts'],4)
+            self.assertTrue(result['duplicate_verified'])
+            self.assertEqual(backend.captures,1)
+
+    def test_phase3e_http_deadline_aborts_trickling_response_body(self):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from collectors.windows_security.collector import UncertainDelivery
+
+        class SlowResponse(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers['Content-Length']))
+                self.send_response(200)
+                self.send_header('Content-Length','65536')
+                self.end_headers()
+                try:
+                    for _ in range(1024):
+                        self.wfile.write(b' '*64)
+                        self.wfile.flush()
+                        time.sleep(0.02)  # Avoid socket inactivity timeouts.
+                except (BrokenPipeError,ConnectionError):
+                    pass
+
+            def log_message(self,*args): pass
+
+        server=ThreadingHTTPServer(('127.0.0.1',0),SlowResponse)
+        thread=threading.Thread(target=server.serve_forever,daemon=True)
+        thread.start()
+        try:
+            sender=LocalHttpSender(server.server_port,timeout=5)
+            deadline=time.monotonic()+0.2
+            sender.timeout_provider=lambda: max(0.001,deadline-time.monotonic())
+            started=time.monotonic()
+            with self.assertRaises(UncertainDelivery): sender({'fabricated':'deadline-test'})
+            self.assertLess(time.monotonic()-started,1.5)
+        finally:
+            server.shutdown();server.server_close();thread.join(2)
+
     def test_phase3d_metadata_outbox_delivery_and_restart(self):
         from collectors.windows_security.windows_events import (
             open_outbox, parse_event_xml, normalize_security_event, stage_metadata_batch)
