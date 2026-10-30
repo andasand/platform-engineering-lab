@@ -251,6 +251,27 @@ class IngestorIntegrationTests(unittest.TestCase):
             finally:
                 conn.rollback()
 
+    def test_phase3b_synthetic_xml_contract_and_replay(self):
+        from collectors.windows_security.windows_events import parse_event_xml, normalize_security_event
+        fixture = json.loads((ROOT / 'collectors/windows_security/fixtures/phase3b.json').read_text())
+        generation = 'api-test-' + uuid.uuid4().hex
+        accepted = []
+        for row in fixture['records']:
+            event = parse_event_xml(row['xml'], fixture['host_alias'], generation)
+            payload = normalize_security_event(event)[3]
+            if payload is None:
+                continue
+            first = self.client.post('/events', json=payload)
+            second = self.client.post('/events', json=payload)
+            self.assertEqual(first.status_code, 200)
+            self.assertEqual(first.json(), second.json())
+            self.assertEqual(self.count(payload['source_event_id']), 1)
+            self.assertNotIn('DO-NOT-PERSIST', json.dumps(payload))
+            self.assertIsNone(payload['username'])
+            self.assertIsNone(payload['source_ip'])
+            accepted.append(payload['event_type'])
+        self.assertEqual(accepted, ['windows.logon_success', 'windows.logon_failure', 'windows.process_created'])
+
 
 if __name__ == '__main__':
     unittest.main()

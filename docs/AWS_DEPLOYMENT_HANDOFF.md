@@ -5,8 +5,9 @@ since been superseded by successful application deployment and dashboard updates
 For the pending Phase 3 release, use the [rollout approval plan](PHASE3_ROLLOUT_PLAN.md),
 which distinguishes recorded remote evidence from local preparation. The first
 Phase 3 attempt applied migration 002 but rolled the API back after a Python 3.9
-verification error. The database retains four records and the unique constraint;
-the corrected retry has not been deployed.
+verification error. The corrected retry subsequently deployed `be5fd6d` and
+passed monitoring. Phase 3B synthetic tunnel validation then added three events;
+the recorded database now has seven rows. Real Windows collection remains disabled.
 
 Phase 2 preparation is recorded in [the approval review](AWS_PHASE2_REVIEW.md),
 including a fresh SSM capacity check and deployment/rollback runbooks. This

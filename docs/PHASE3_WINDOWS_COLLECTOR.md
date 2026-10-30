@@ -1,275 +1,230 @@
-# Phase 3: Windows 11 security collector — local prototype
+# Phase 3B: Windows 11 security collector — synthetic validation complete
 
-Status: local, synthetic-only implementation with idempotent ingestion. An additive
-migration and ingestor update are prepared and tested against disposable local
-PostgreSQL, including loopback HTTP timeout/restart tests. The first approved AWS
-rollout applied migration 002 and then restored the prior API after a verification
-error. Its four-record database and schema are retained. No real Windows logs or
-ongoing collector delivery have been enabled. See the corrected
-[retry plan](PHASE3_ROLLOUT_PLAN.md) before redeployment. Windows acquisition remains
-design work; the current corrections are local only.
+The idempotent Security Log Ingestor is deployed at revision
+`be5fd6dec0cb85f9f3199944a45f0390b12b982c`. Phase 3B's collector changes are local;
+the ingestor, database schema, AWS checkout, and application containers were not
+modified by this phase. A real SSM tunnel carried **only synthetic events**.
+**Actual Windows Security logs have not been read or transmitted.**
 
-## API review completed before implementation
+Phase 3C is prepared as a separate [local-only approval plan](PHASE3C_LOCAL_VALIDATION_PLAN.md):
+at most five recent records per ID (15 total), metadata property selection instead
+of full XML, aggregate-only reporting, no elevation and no AWS transmission.
+It has not been approved or executed; the Phase 3B real-read/delivery gates remain off.
 
-Reviewed [`SecurityEvent` and `POST /events`](../services/log-ingestor/main.py),
-[`001_security_events.sql`](../database/init/001_security_events.sql), Compose,
-the AWS handoff, and Phase 2 review. The handoff/review record predeployment
-history; the stack has since been deployed successfully.
+## Existing API and database contract
 
-| Existing field | Type / handling in this collector |
+Reviewed the deployed revision and [`SecurityEvent` / `POST /events`](../services/log-ingestor/main.py).
+The API accepts one object per POST, normalizes severity, validates IP addresses,
+and stores the validated payload in PostgreSQL `security_events` and `raw_event`.
+
+| Field | Phase 3B mapping |
 | --- | --- |
-| `source_event_id` | Optional API string, required for safe collector retries; `winsec:v1:` + stable SHA-256 |
-| `timestamp` | Required datetime; collector requires an offset and emits ISO 8601 |
-| `service` | Required string: `windows-security-collector` |
-| `event_type` | Required string, from the policy below |
-| `severity` | Required string; API uppercases and validates five allowed levels |
-| `source_ip` | Optional IPv4/IPv6; always null in the prototype |
-| `username` | Optional string; always null in the prototype |
-| `message` | Required string; generated summary and deterministic source key |
+| source_event_id | `winsec:v1:` + SHA-256 of assigned alias, log generation, channel and EventRecordID |
+| timestamp | TimeCreated in UTC; seven-digit Windows fractions normalized to microseconds |
+| service | windows-security-collector |
+| event_type | windows.logon_success, windows.logon_failure, windows.process_created |
+| severity | INFO for 4624/4688, WARNING for 4625 |
+| source_ip / username | null; never copied from the log |
+| message | Generated event-ID/source-key summary; synthetic mode explicitly says Synthetic |
 
-The API accepts **one object per request**, not a list. A successful POST commits
-one row and returns HTTP 200 with `status=stored` and an integer `event_id`, plus
-service/type/severity. Validation returns 422; database failures return 500.
-`/health` is liveness; `/ready` verifies PostgreSQL/schema and the unique constraint
-before advertising `capabilities.source_event_id = "v1"`. Keyed requests return
-the same ID and echo `source_event_id` on replay; changed content with the same
-ID returns 409. IDs are globally unique, case-sensitive, and namespaced by the
-producer. Omitted/null identifiers retain legacy insert-per-request behavior.
-The API has no security-event GET endpoint, application authentication, or batch
-endpoint. `raw_event` stores the validated payload; redact before sending.
+`/ready` must advertise `capabilities.source_event_id = "v1"` before draining.
+Identical source ID/content returns the original database ID. Changed content
+returns 409; invalid input returns 422. The nullable unique column from migration
+002 already exists; no API change, migration, new AWS resource, or restart is
+needed. There is no application authentication or bulk endpoint. SSM authenticates
+the session opener, not each local HTTP caller; use a trusted workstation/account.
 
-## Architecture and privacy
+## Implemented source adapter and privacy policy
+
+[`windows_events.py`](../collectors/windows_security/windows_events.py) parses
+structured Event XML, never localized rendered messages. The native bridge
+[`read_security_events.ps1`](../collectors/windows_security/read_security_events.ps1)
+uses .NET EventLogQuery/EventLogReader on the local Security channel. It filters
+Microsoft-Windows-Security-Auditing provider IDs 4624, 4625 and 4688, reads forward
+in bounded batches, and resumes using a native EventBookmark with an offset of 1.
+Microsoft documents the [bookmark seek semantics](https://learn.microsoft.com/en-us/dotnet/api/system.diagnostics.eventing.reader.eventlogreader.seek?view=netframework-4.8.1).
+
+| ID | Filter after XML parsing | Redacted result |
+| --- | --- | --- |
+| 4624 successful logon | Logon types 2, 7, 10 and 11 only | Event type and timestamp; no username/IP |
+| 4625 failed logon | All logon types | Event type and timestamp; no username/IP |
+| 4688 process creation | All selected records | Event type and timestamp; no executable path or command line |
+
+Other providers/channels/IDs and successful network logons are discarded. In
+particular 1102 is outside the new Phase 3B policy. The original offline Phase 3
+CLI and `synthetic-security-v2` policy remain backward compatible in their own
+state directories; do not reuse that state as a Phase 3B policy.
+
+Allowlisted reconstruction drops raw XML, Computer/hostnames, SIDs, domains,
+usernames, source IPs, paths, executable names, command lines, rendered messages,
+and arbitrary EventData before SQLite persistence or network transmission.
+4688 can contain plaintext command-line arguments when enabled by audit policy;
+those fields are deliberately not retained ([Microsoft guidance](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/component-updates/command-line-process-auditing)).
+Raw XML exists only transiently in the native local pipe after future approval.
+Only the needed LogonType EventData field is parsed. DTD/entity declarations,
+malformed metadata and oversized XML are rejected. Console output contains counts,
+receipts, statuses and sanitized errors, not payloads or raw native process errors.
+The full-XML anchor hash is stored locally for log-gap detection; it is a digest,
+not a retained copy of the log. Timestamps/types still reveal activity.
+
+## Durable staging, checkpoints and retry
+
+The existing SQLite outbox remains the delivery queue. Its new additive
+`source_cursors` table holds stream, last record ID, native bookmark and anchor
+hash. Queue insertion, numeric capture checkpoint and native cursor update share
+one transaction. Filtered entries advance the capture checkpoint; rejected batches
+or full queues do not. An older/replayed batch cannot move a cursor backwards.
+
+On native resume, the bridge first locates the bookmarked record and compares its
+XML anchor hash. Missing/changed anchors, stale bookmarks, retention gaps or ID
+reuse stop collection. It never silently resets a checkpoint or log generation.
+A distinct assigned alias and explicit log generation are required; a reboot is
+not a new generation. Resume without a bookmark fails until the user approves an
+explicit initial position. `--start oldest` is a bounded-batch historical read,
+not a default or permission to backfill automatically.
+
+Each native batch is at most 100 events. Delivery uses the existing count/byte
+bounds, sequential POSTs, five-attempt persistent budget, exponential jittered
+backoff, receiver capability check, and ACK/source-ID matching. A crash/lost ACK
+leaves a retryable durable record; replay preserves the exact payload and source
+ID. 409/422 block and retain events. Retry exhaustion never deletes data. Identity
+sequence gaps from duplicate attempts are normal. A single-process lock protects
+each state directory; remove a stale lock only after verifying its owner is gone.
+
+Phase 3B policies are separate: `windows-security-3b-synthetic-v1` and the locked
+`windows-security-3b-real-v1`. They cannot share queued events. Policy mismatches
+fail; there is no automatic conversion/relabeling of old or synthetic outboxes.
+ACKs are also bound to the delivery destination: an offline simulator outbox
+cannot be reused for AWS, and unbound historical state requires reconciliation
+before adoption. The real-tunnel test artifact predates this additional binding
+and is evidence, not a state directory to repurpose automatically.
+On Windows restrict the state directory's NTFS ACL to the collector identity and
+administrators before real use; Python POSIX mode 0700 is not an NTFS ACL setup.
+The current WSL2 test state is mode 0700. Production account/ACL, auditing policy,
+initial position, retention/backpressure and recovery behavior still need review.
+No audit settings, permissions, scheduled tasks or Windows services were changed.
+
+## Real-collection approval gates — still OFF
+
+`REAL_COLLECTION_APPROVED = False` in Python rejects the Windows source before
+creating a process, touching a log or opening an AWS session. The PowerShell file
+independently has `$Phase3BRealCollectionApproved = $false` before any EventLog API.
+These are not command-line switches. The SSM sender also refuses real-event mode
+unless the Python approval gate is enabled and the matching real policy is used.
+
+Neither gate was enabled for this task. Only a future explicit user approval may
+permit changing them, choosing a separate real state directory, and exercising
+native reads. `--source windows` currently fails immediately. No real event is
+marked synthetic to bypass the gate. A fixture's `synthetic=true` is a test
+convention, not proof about arbitrary user-supplied data; use fabricated fixtures.
+
+The native adapter is implemented and PowerShell syntax-checked on Windows 11,
+but actual EventLog API reads, permissions and live bookmark recovery are **not
+runtime-validated**, because doing so would violate the current collection boundary.
+The local native-bridge orchestration test uses fabricated process output only.
+
+## Managed SSM transport
+
+[`ssm_transport.py`](../collectors/windows_security/ssm_transport.py) owns the CLI
+session lifecycle; [`phase3b.py`](../collectors/windows_security/phase3b.py) stages
+and drains through that transport. Account/profile/region/target are fixed to the
+existing lab: account `598387452073`, profile `platform-lab`, `us-east-2`, instance
+`i-0ae38585502b57a05`, remote **8002**. STS identity is checked before forwarding.
+Only `AWS-StartPortForwardingSession` is used; there is no arbitrary remote host,
+public URL, SSH, new security-group rule, application AWS credential or fallback.
 
 ```mermaid
 flowchart LR
-  Fixture[Synthetic JSON fixture] --> Filter[Provider / channel / ID filter]
-  Future[Future Windows Event Log reader] -. approval required .-> Filter
-  Filter --> Redact[Allowlisted normalization / redaction]
-  Redact --> Outbox[SQLite outbox + capture checkpoint]
-  Outbox --> Batch[Bounded batch / sequential delivery]
-  Batch --> Simulator[Idempotent SQLite receiver simulator]
-  Batch -. approved future SSM delivery .-> Tunnel[127.0.0.1:18002 / SSM tunnel]
-  Tunnel -. encrypted SSM channel .-> Ingestor[EC2 loopback 8002 / FastAPI events]
-  Ingestor --> PostgreSQL[Existing security_events table]
+  XML[Synthetic fixture / future approved EventLogReader] --> Filter[Filter and redact]
+  Filter --> Queue[SQLite outbox + native bookmark transaction]
+  Queue --> Local[Owned loopback listener]
+  Local -->|encrypted SSM session| EC2[EC2 127.0.0.1:8002]
+  EC2 --> API[Existing FastAPI events]
+  API --> PG[Existing PostgreSQL unique source_event_id]
 ```
 
-The default CLI remains offline and has no Windows API, AWS SDK, endpoint option,
-or subprocess calls. The SQLite receiver simulates the idempotent API. A separate
-`local_transport.py` adapter supports loopback HTTP only, disables proxies and
-redirects, and verifies readiness capabilities before delivery. It is used only
-against a disposable local FastAPI/PostgreSQL stack in integration tests. There
-is no automatic SSM session or AWS mode. `synthetic=true` is a fixture convention,
-not proof that user-supplied content is synthetic; use deliberately fabricated data.
+The transport rejects occupied local ports, verifies an exclusively loopback
+listener owned by the managed CLI/plugin process tree, checks session/listener
+liveness before readiness and every POST, and disables HTTP proxies and redirects.
+Linux/WSL2 uses `ss`/process groups; Windows uses Get-NetTCPConnection and process
+parentage. A tunnel exit stops delivery; it never attaches to an unrelated listener
+or sends directly to EC2. Context cleanup terminates only the session it created
+and closes the local process tree. [AWS's forwarding documentation](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-sessions-start.html)
+describes the private-session transport. No transcript or credential-bearing CLI
+output is written to logs. Use short-lived profile credentials kept outside code.
 
-Initial policy `synthetic-security-v2`:
+## Commands and local tests
 
-| Channel / provider | Event | Selection | Type / severity |
-| --- | --- | --- | --- |
-| Security / Microsoft-Windows-Security-Auditing | 4624 successful logon | Logon types 2, 7, 10, 11 only | windows.logon_success / INFO |
-| Security / Microsoft-Windows-Security-Auditing | 4625 failed logon | All logon types | windows.logon_failure / WARNING |
-| Security / Microsoft-Windows-Eventlog | 1102 audit log cleared | All | windows.audit_log_cleared / CRITICAL |
+Runtime: Python 3.10+, standard library. Native Windows source additionally uses
+Windows PowerShell/.NET; managed forwarding needs AWS CLI, Session Manager plugin,
+and the approved existing operator permissions. Install/configure neither IAM nor
+auditing automatically. Default command is synthetic and offline:
 
-Other channels, providers, IDs, and successful network logons are filtered out.
-Process creation (4688) is excluded initially because of volume and potentially
-sensitive command lines. Event meanings follow Microsoft's
-[4624 reference](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4624)
-and [Windows auditing guidance](https://github.com/MicrosoftDocs/windowsserverdocs/blob/main/WindowsServerDocs/identity/ad-ds/plan/security-best-practices/advanced-audit-policy-configuration.md).
-Selection is a lab policy, not a complete detection strategy. Review it before
-collecting real events; collection only sees events enabled by Windows audit policy.
+```bash
+python3 -m collectors.windows_security.phase3b
+python3 -m collectors.windows_security.phase3b
+# First run: 3 selected/ACKed; second: zero new staged or delivered records.
+```
 
-Normalization constructs a new payload. It never copies raw XML, rendered
-messages, EventData, usernames, domains, SIDs, hostnames, command lines, paths,
-tokens, passwords, or source IP addresses. Source identities use an assigned
-nonidentifying host alias, channel, log generation, and EventRecordID; their
-SHA-256 digest is included in the summary for reconciliation. This digest is an
-identity token, not anonymization of arbitrary personal data. The stable host
-alias and generation stay local. Timestamps and event types still reveal activity.
-No payloads or exception bodies are printed; stdout contains counts only.
+The explicitly approved synthetic tunnel command (retains three synthetic rows
+on first delivery of this fixture identity; repeat/restart is idempotent):
 
-Future production summaries must remove the `Synthetic` prefix through an
-explicit mode/policy change, not by relabeling real events as synthetic.
+```bash
+python3 -m collectors.windows_security.phase3b --transport ssm \
+  --state-dir .collector-state/phase3b-ssm --local-port 18002
+```
 
-## Durable checkpoints, batches, and retry semantics
+On Windows substitute `py -3` for `python3`. Use a distinct assigned identity and
+generation for future real sources; do not copy the synthetic fixture identities
+onto real machines. The CLI runs one capture batch and drains pending deliveries
+with a deadline, then closes its tunnel. It does not install an unattended agent.
 
-`collectors/windows_security/collector.py` stores a capture checkpoint per
-host-alias/channel/generation and a durable outbox in SQLite. Redacted payload
-staging and capture-checkpoint advancement share a transaction. Filtered entries
-also advance the capture checkpoint. Acknowledgements are separate: moving the
-capture checkpoint means data is durably queued, not that AWS received it.
-Restart resumes pending entries; a repeated fixture does not queue them again.
+Full local suite and read-only configuration validation:
 
-One ordered source stream is allowed per capture chunk. Invalid input, unordered
-IDs, or capacity exhaustion rolls back the whole chunk. The queue limit is
-10,000 unacknowledged events; a fixture is limited to 256 KiB / 1,000 entries.
-Each invocation delivers at most 20 events / 64 KiB (configurable count 1–100),
-sequentially, as individual simulated POSTs. There is no request-array batching.
-The CLI exits after one batch; rerun it to drain additional batches or due retries.
-A future continuous worker should flush at the count/byte bound or every five
-seconds, enforce a disk quota, and stop capture under backpressure.
+```bash
+bash scripts/test-phase3-local.sh
+python3 infra/deploy/check-config.py
+```
 
-| State / outcome | Behavior |
+Tests cover XML allowlists/redaction, 4624/4625/4688 API compatibility, native
+bookmark/outbox atomicity and monotonic progress, restart/lost-ACK replay, source
+mode isolation, XML/entity limits, real-read/transmission guards, wrong-account and
+non-owned/non-loopback tunnel rejection, and existing ingestion/rollout regressions.
+Final local validation passed **58 tests** (16 existing collector, 13 API/database,
+13 rollout-verifier, 16 Windows adapter/transport). Both native bridge and Windows
+listener-verifier PowerShell syntax checks passed without executing their APIs.
+The final managed CLI repeated the synthetic SSM delivery using destination-bound
+state, retained receipts 10/12/13, then staged/delivered zero on a second run.
+The full suite uses a new disposable local PostgreSQL container; existing containers
+are not restarted. The PowerShell parser test does not execute the bridge.
+
+## Recorded real-tunnel synthetic trial — 2026-10-30
+
+The trial ran from WSL2 through an actual managed SSM forwarding session after
+local tests. It fed only the checked-in fabricated Event XML through the adapter.
+
+| Check | Result |
 | --- | --- |
-| pending | Durable; eligible after its retry deadline |
-| sending | Committed locally before delivery |
-| valid stored ACK with matching source ID | Save original receipt and mark acked atomically |
-| connection failure, timeout, lost ACK, HTTP 5xx | Retry identical persisted payload/ID with backoff |
-| interrupted sending / unknown | Requeue only after verifying idempotency capability |
-| 409, 422, other permanent 4xx, redirect | Block and retain; operator review |
-| retry budget exhausted | Block and retain; operator review |
+| 4624 / 4625 / 4688 | Stored as IDs **10 / 12 / 13** |
+| Simulated lost ACK after real delivery | Restarted outbox, retried, returned original ID 10 |
+| Replay all three | Same IDs, no duplicate records |
+| Changed content / invalid severity | HTTP **409 / 422** |
+| Numeric/native cursor | Persisted record 6, including filtered entries |
+| Database | **4 → 7 rows**, exactly three new synthetic records; prior four fingerprints unchanged |
+| Deployed source | Remains **be5fd6dec0cb85f9f3199944a45f0390b12b982c** |
+| Services | All five healthy; IDs/images/start times/restarts/mounts unchanged |
+| Prometheus | EventFlow and log-ingestor both UP with fresh scrapes |
+| Cleanup | Managed SSM session terminated; local listener closed |
+| Actual Windows logs | **None read or transmitted** |
 
-Backoff is 0.5 seconds doubling to 30 seconds before 50–100% jitter; default budget
-is five attempts across invocations, including interrupted sends. FIFO prevents
-later events overtaking a waiting retry. Unacknowledged and acknowledged records
-are retained; there is no automatic deletion. Monitor disk use and plan compaction.
-A lock file prevents concurrent collectors using the same state.
+Evidence is `/tmp/phase3b-ssm-validation-20261030T171233Z/RESULT.json` on WSL2;
+its redacted outbox/receipts are under that directory's `state/`. Temporary `/tmp`
+evidence may disappear; preserve it in approved protected storage if needed.
+The existing encrypted four-record backup remains a pre-trial recovery point and
+does not include these three new synthetic rows. Do not rerun the historical
+four-record deployment gates against the later seven-record state.
 
-Stable IDs hash nonidentifying host alias, channel, generation, and EventRecordID,
-then add the `winsec:v1:` namespace. They do not include delivery time, process ID,
-random retry tokens, or payload content. The outbox persists the exact payload and
-ID so restart never regenerates them. Distinct hosts require distinct aliases;
-log-generation changes require explicit recovery review. Duplicate detection is
-now database-enforced rather than dependent on a local checkpoint alone.
-
-Capability checks prevent delivery to the old API, which would silently ignore
-unknown JSON fields. The server echoes the key in successful acknowledgements.
-An uncertain commit can therefore be replayed against the verified new API: the
-unique constraint prevents a second row and the original database ID is returned.
-Conflicts retain the original record unchanged. Unknown programmer errors remain
-visible in state and can only replay after capability verification.
-
-Old `synthetic-security-v1` outboxes are intentionally rejected rather than
-silently upgrading unkeyed payloads. Do not change their policy string or fabricate
-keys for already-sent records. Preserve/reconcile them first. Old server records
-with null IDs cannot be deduplicated retroactively; replaying them with new IDs
-would create new records. See the migration review for rollout and rollback order.
-
-## Future Windows 11 adapter — not implemented or executed
-
-Use Windows Event Log APIs (`EvtQuery`/`EvtNext` or `EvtSubscribe`) and provider
-XML fields, not localized rendered text. Query the local Security channel with
-an allowlist XPath, then repeat provider/logon-type filtering in normalization.
-Read forward in bounded chunks and persist the native XML bookmark alongside
-the corresponding staged payloads in one transaction. Resume after the bookmark.
-Microsoft documents [queries](https://learn.microsoft.com/en-us/windows/win32/wes/querying-for-events)
-and [persistent bookmarks](https://learn.microsoft.com/en-us/windows/win32/wes/bookmarking-events).
-The prototype's numeric checkpoint models one synthetic log generation; it is
-not a native Windows bookmark implementation.
-
-Use a dedicated account with only the channel-read rights needed; verify actual
-Security-channel ACL access rather than granting full administrator rights by
-default. Do not change auditing policy or permissions automatically. Choose an
-explicit approved start position (now vs bounded historical lookback). Missing
-bookmarks, retention gaps, log clearing, restored logs, and record-ID reuse must
-raise an operator-visible gap condition. Do not silently skip or reset to zero.
-A new generation is an explicit recovery decision, not the Windows boot ID.
-
-Run one collector per protected state directory. The prototype uses an exclusive
-lock file. An abrupt process death leaves the lock; verify the owning process is
-gone before manually removing only the lock. Startup changes interrupted sending
-records to unknown. Never delete the SQLite databases as a restart procedure.
-Use an NTFS directory ACL limited to the collector account and administrators
-before Windows use; POSIX directories are created with mode 0700, but Windows
-requires its own ACL configuration. Do not sync state to Git/cloud folders. A
-custom `--state-dir` must also be outside source control and image build contexts.
-
-## Secure private transport — future approved step only
-
-Keep EC2 ingress closed and the existing ingestor publication on **127.0.0.1:8002**.
-The planned path is Windows loopback `127.0.0.1:18002` → AWS Session Manager
-encrypted data channel → EC2 loopback `8002` → existing ingestor container.
-No public API, load balancer, PostgreSQL port, or Docker network change is needed.
-AWS documents the port-forwarding parameters in
-[Start a session](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-sessions-start.html).
-
-After separate approval, verify AWS identity/profile `platform-lab`, account
-`598387452073`, region `us-east-2`, target `i-0ae38585502b57a05`. Install/verify the
-official AWS CLI and Session Manager plugin on Windows; use short-lived operator
-credentials. A proposed PowerShell command (not executed) is:
-
-```powershell
-aws ssm start-session --profile platform-lab --region us-east-2 `
-  --target i-0ae38585502b57a05 `
-  --document-name AWS-StartPortForwardingSession `
-  --parameters 'portNumber=8002,localPortNumber=18002'
-```
-
-Verify the actual local listener is loopback-only before sending; do not expose it
-through portproxy, firewall exceptions, LAN binding, or a shared remote desktop.
-The loopback HTTP adapter uses only `127.0.0.1`, disables HTTP proxies and
-redirects, uses bounded request timeouts, and verifies `/ready` capabilities before
-each batch. SSM delivery remains subject to separate approval. Liveness/readiness alone does not
-authenticate an unexpected local listener; supervise the tunnel, detect port
-collisions, and stop delivery on tunnel exit. Treat same-host untrusted processes
-as a risk: the existing API has no application authentication. For a shared or
-untrusted workstation, design application authentication before real collection.
-
-SSM authenticates the operator opening the tunnel, not each HTTP caller. Scope
-operator permissions to the target instance and approved session document, with
-own-session cleanup and bounded lifetime. The standard document permits a port
-parameter; target scoping alone does not restrict it to 8002. If strict port
-restriction is required, separately review a custom port-session document with
-an allowed value of 8002 and matching IAM permissions. Do not broaden the EC2 role,
-grant application AWS credentials, or modify IAM during this local phase.
-
-Keep credentials out of configuration, code, outbox, and logs. SSM API audit
-records establish session activity, not event-level delivery receipts. Protect
-and review collector counts/receipts separately. Close the tunnel when finished;
-no direct/public fallback is permitted when it is unavailable.
-
-## Local run and validation
-
-Runtime: Python 3.10+ standard library; no additional runtime dependencies.
-From the repository root, on Linux or Windows with the corresponding Python:
-
-```bash
-python3 -m collectors.windows_security.collector
-# First invocation: staged=3, acknowledged=3; two fixture entries filtered.
-python3 -m collectors.windows_security.collector
-# Repeated invocation: staged=0, acknowledged=0; acked remains 3.
-```
-
-On Windows use `py -3 -m collectors.windows_security.collector`. Default state is
-`.collector-state/`, excluded from Git and Docker build contexts. Counts/receipts
-persist locally; neither command connects to the ingestor or PostgreSQL.
-
-To demonstrate failure cases use a **fresh disposable state directory** for each
-scenario, never a new directory to evade an existing delivery uncertainty:
-
-```bash
-python3 -m collectors.windows_security.collector --state-dir /tmp/collector-retry-demo --simulate-failure before-send
-# Exit 2, pending. After backoff, rerun without the failure flag: three ACKs.
-python3 -m collectors.windows_security.collector --state-dir /tmp/collector-unknown-demo --simulate-failure after-commit
-# Exit 2, pending. After backoff, rerun without the flag: original receipt, no duplicate.
-```
-
-Collector unit tests use unittest and Pydantic. They compile the actual model in
-isolation; they do not start an application or database:
-
-```bash
-.venv/bin/python -m unittest collectors.windows_security.test_collector -v
-```
-
-For complete local validation install `tests/requirements.txt` into a virtual
-environment, then run `bash scripts/test-phase3-local.sh`. This creates a separate
-PostgreSQL container with RAM-backed data and a random loopback port, runs unit
-and API integration tests, and removes only that disposable container. It never
-loads `.env` or touches existing containers/volumes. Docker and loopback socket
-access are required.
-
-Validation covers the actual API model, filtering/redaction, bounded batches,
-checkpoint replay/restart, retry budgets, database uniqueness, concurrent duplicates,
-conflicting payloads, migration repeatability/legacy preservation, capability gates,
-and a real HTTP response timeout after PostgreSQL commit followed by restart/retry.
-Live Windows capture, NTFS permissions, SSM transport, and sustained capacity
-remain unvalidated. Test records are synthetic and disposable.
-
-## Approval boundary and next review
-
-Review source and policy locally first. Before real collection or AWS delivery,
-approve data selection/redaction, Windows account/ACLs/start position, retention,
-the prepared migration/compatibility plan, and a bounded AWS synthetic integration trial.
-Any API/schema migration needs its own reviewed rollout and rollback preserving
-existing data. Changes are prepared for a local release commit; see the
-[rollout approval plan](PHASE3_ROLLOUT_PLAN.md). No push, deployment, AWS
-session, IAM/Terraform change, existing service rebuild/restart, or real log capture was
-performed for this phase. Disposable test containers are the only containers started.
+No collector source was pushed/deployed to AWS, no backend image was rebuilt,
+and no application/service restart, Terraform, IAM, security-group or public-port
+change occurred. The real native adapter and Windows-specific listener ownership
+branch still need runtime validation after the appropriate explicit approval.

@@ -88,7 +88,9 @@ def exclusive_state(directory):
 class Outbox:
     """Caller must hold exclusive_state for this database's lifetime."""
 
-    def __init__(self, path):
+    def __init__(self, path, policy=POLICY, normalizer=normalize):
+        self.policy = policy
+        self.normalizer = normalizer
         self.db = sqlite3.connect(path)
         self.db.row_factory = sqlite3.Row
         self.db.execute('PRAGMA synchronous=FULL')
@@ -96,6 +98,9 @@ class Outbox:
             CREATE TABLE IF NOT EXISTS settings (policy TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS checkpoints (
                 stream TEXT PRIMARY KEY, record_id INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS source_cursors (
+                stream TEXT PRIMARY KEY, record_id INTEGER NOT NULL,
+                bookmark TEXT NOT NULL, anchor_hash TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS outbox (
                 event_key TEXT PRIMARY KEY, payload TEXT NOT NULL,
                 state TEXT NOT NULL CHECK(state IN ('pending','sending','acked','unknown','blocked')),
@@ -105,22 +110,27 @@ class Outbox:
         with self.db:
             existing = self.db.execute('SELECT policy FROM settings').fetchall()
             if not existing:
-                self.db.execute('INSERT INTO settings VALUES (?)', (POLICY,))
-            elif len(existing) != 1 or existing[0]['policy'] != POLICY:
+                self.db.execute('INSERT INTO settings VALUES (?)', (self.policy,))
+            elif len(existing) != 1 or existing[0]['policy'] != self.policy:
                 raise ValueError('Policy changed: review existing checkpoints before migration')
             self.db.execute("UPDATE outbox SET state='unknown', reason='interrupted_delivery' WHERE state='sending'")
 
     def close(self):
         self.db.close()
 
-    def stage(self, events, max_pending=10000):
+    def stage(self, events, max_pending=10000, cursor=None):
         # One ordered stream per capture chunk. Validate the entire chunk before
         # advancing anything, including events that will be filtered out.
-        rows = [normalize(event) for event in events]
+        rows = [self.normalizer(event) for event in events]
         if len({row[0] for row in rows}) > 1:
             raise ValueError('Capture chunks must contain exactly one source stream')
         if any(a[1] >= b[1] for a, b in zip(rows, rows[1:])):
             raise ValueError('Capture must be in strictly increasing record order')
+        if cursor is not None:
+            if not rows or cursor['stream'] != rows[-1][0] or cursor['record_id'] != rows[-1][1]:
+                raise ValueError('Native cursor must identify the final staged input record')
+            if not cursor['bookmark'] or len(cursor['bookmark']) > 8192 or not re.fullmatch(r'[a-f0-9]{64}', cursor['anchor_hash']):
+                raise ValueError('Invalid native cursor')
         staged = 0
         with self.db:
             count = self.db.execute("SELECT count(*) FROM outbox WHERE state != 'acked'").fetchone()[0]
@@ -136,6 +146,13 @@ class Outbox:
                     staged += 1
                     count += 1
                 self.db.execute('INSERT INTO checkpoints VALUES (?,?) ON CONFLICT(stream) DO UPDATE SET record_id=excluded.record_id', (stream, record))
+            if cursor is not None:
+                self.db.execute(
+                    'INSERT INTO source_cursors VALUES (?,?,?,?) ON CONFLICT(stream) DO UPDATE SET '
+                    'record_id=excluded.record_id,bookmark=excluded.bookmark,anchor_hash=excluded.anchor_hash '
+                    'WHERE excluded.record_id > source_cursors.record_id',
+                    (cursor['stream'], cursor['record_id'], cursor['bookmark'], cursor['anchor_hash']),
+                )
         return staged
 
     def flush(self, sender, batch_size=20, max_bytes=65536, max_attempts=5,

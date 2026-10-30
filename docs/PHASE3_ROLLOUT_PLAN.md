@@ -1,5 +1,11 @@
 # Phase 3 idempotency retry — approval candidate
 
+Historical procedure: corrected release `be5fd6dec0cb85f9f3199944a45f0390b12b982c`
+has since been deployed and passed 15-minute monitoring. The authorized Phase 3B
+synthetic SSM trial then added three events; the recorded database now has **seven**
+rows. The four-row gates below describe the earlier rollout and intentionally must
+not be rerun against this later state. See [Phase 3B collector status](PHASE3_WINDOWS_COLLECTOR.md).
+
 Local corrections only. **Do not execute this procedure until the corrected commit
 and the current-state backup gate are approved.** No push, deployment, AWS access,
 or existing-container restart was performed to prepare these corrections.

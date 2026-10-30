@@ -4,9 +4,12 @@ Phase 3's synthetic-only Windows security collector prototype and proposed priva
 SSM transport are documented in [the collector design](docs/PHASE3_WINDOWS_COLLECTOR.md).
 The proposed additive ingestion migration and rollout compatibility are in
 [the idempotency review](docs/PHASE3_IDEMPOTENCY_REVIEW.md).
-The first rollout retained migration 002 and four database records but restored
-the previous API after a Python 3.9 verification error. Corrected retry/rollback commands are in the
+The corrected Phase 3 rollout deployed `be5fd6d` successfully. Phase 3B adds a gated
+Windows 11 adapter and managed SSM delivery; synthetic-only tunnel validation passed
+for 4624, 4625 and 4688. Real Windows collection remains disabled. Historical rollout commands are in the
 [Phase 3 approval plan](docs/PHASE3_ROLLOUT_PLAN.md).
+The proposed [Phase 3C local Windows test](docs/PHASE3C_LOCAL_VALIDATION_PLAN.md)
+is capped at 15 records and requires explicit approval before any real-log access.
 
 A progressive hands-on lab for building, securing, automating, observing, and troubleshooting a production-style Kubernetes platform.
 

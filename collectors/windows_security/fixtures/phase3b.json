@@ -1,0 +1,31 @@
+{
+  "synthetic": true,
+  "host_alias": "phase3b-synthetic-win11",
+  "generation": "phase3b-synthetic-v1",
+  "records": [
+    {
+      "xml": "<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4624</EventID><TimeCreated SystemTime=\"2026-10-30T17:00:01.1234567Z\"/><EventRecordID>1</EventRecordID><Channel>Security</Channel><Computer>SYNTHETIC-PRIVATE-HOST</Computer></System><EventData><Data Name=\"TargetUserName\">SYNTHETIC-PRIVATE-USER</Data><Data Name=\"IpAddress\">192.0.2.55</Data><Data Name=\"NewProcessName\">C:\\Users\\SYNTHETIC\\private.exe</Data><Data Name=\"CommandLine\">private.exe --password DO-NOT-PERSIST</Data><Data Name=\"SubjectUserSid\">SYNTHETIC-PRIVATE-SID</Data><Data Name=\"LogonType\">2</Data></EventData><RenderingInfo><Message>DO-NOT-PERSIST</Message></RenderingInfo></Event>",
+      "bookmark": "<BookmarkList><Bookmark Channel=\"Security\" RecordId=\"1\" IsCurrent=\"true\"/></BookmarkList>"
+    },
+    {
+      "xml": "<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4625</EventID><TimeCreated SystemTime=\"2026-10-30T17:00:02.1234567Z\"/><EventRecordID>2</EventRecordID><Channel>Security</Channel><Computer>SYNTHETIC-PRIVATE-HOST</Computer></System><EventData><Data Name=\"TargetUserName\">SYNTHETIC-PRIVATE-USER</Data><Data Name=\"IpAddress\">192.0.2.55</Data><Data Name=\"NewProcessName\">C:\\Users\\SYNTHETIC\\private.exe</Data><Data Name=\"CommandLine\">private.exe --password DO-NOT-PERSIST</Data><Data Name=\"SubjectUserSid\">SYNTHETIC-PRIVATE-SID</Data><Data Name=\"LogonType\">10</Data></EventData><RenderingInfo><Message>DO-NOT-PERSIST</Message></RenderingInfo></Event>",
+      "bookmark": "<BookmarkList><Bookmark Channel=\"Security\" RecordId=\"2\" IsCurrent=\"true\"/></BookmarkList>"
+    },
+    {
+      "xml": "<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4688</EventID><TimeCreated SystemTime=\"2026-10-30T17:00:03.1234567Z\"/><EventRecordID>3</EventRecordID><Channel>Security</Channel><Computer>SYNTHETIC-PRIVATE-HOST</Computer></System><EventData><Data Name=\"TargetUserName\">SYNTHETIC-PRIVATE-USER</Data><Data Name=\"IpAddress\">192.0.2.55</Data><Data Name=\"NewProcessName\">C:\\Users\\SYNTHETIC\\private.exe</Data><Data Name=\"CommandLine\">private.exe --password DO-NOT-PERSIST</Data><Data Name=\"SubjectUserSid\">SYNTHETIC-PRIVATE-SID</Data></EventData><RenderingInfo><Message>DO-NOT-PERSIST</Message></RenderingInfo></Event>",
+      "bookmark": "<BookmarkList><Bookmark Channel=\"Security\" RecordId=\"3\" IsCurrent=\"true\"/></BookmarkList>"
+    },
+    {
+      "xml": "<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Security-Auditing\"/><EventID>4624</EventID><TimeCreated SystemTime=\"2026-10-30T17:00:04.1234567Z\"/><EventRecordID>4</EventRecordID><Channel>Security</Channel><Computer>SYNTHETIC-PRIVATE-HOST</Computer></System><EventData><Data Name=\"TargetUserName\">SYNTHETIC-PRIVATE-USER</Data><Data Name=\"IpAddress\">192.0.2.55</Data><Data Name=\"NewProcessName\">C:\\Users\\SYNTHETIC\\private.exe</Data><Data Name=\"CommandLine\">private.exe --password DO-NOT-PERSIST</Data><Data Name=\"SubjectUserSid\">SYNTHETIC-PRIVATE-SID</Data><Data Name=\"LogonType\">3</Data></EventData><RenderingInfo><Message>DO-NOT-PERSIST</Message></RenderingInfo></Event>",
+      "bookmark": "<BookmarkList><Bookmark Channel=\"Security\" RecordId=\"4\" IsCurrent=\"true\"/></BookmarkList>"
+    },
+    {
+      "xml": "<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Microsoft-Windows-Eventlog\"/><EventID>1102</EventID><TimeCreated SystemTime=\"2026-10-30T17:00:05.1234567Z\"/><EventRecordID>5</EventRecordID><Channel>Security</Channel><Computer>SYNTHETIC-PRIVATE-HOST</Computer></System><EventData><Data Name=\"TargetUserName\">SYNTHETIC-PRIVATE-USER</Data><Data Name=\"IpAddress\">192.0.2.55</Data><Data Name=\"NewProcessName\">C:\\Users\\SYNTHETIC\\private.exe</Data><Data Name=\"CommandLine\">private.exe --password DO-NOT-PERSIST</Data><Data Name=\"SubjectUserSid\">SYNTHETIC-PRIVATE-SID</Data></EventData><RenderingInfo><Message>DO-NOT-PERSIST</Message></RenderingInfo></Event>",
+      "bookmark": "<BookmarkList><Bookmark Channel=\"Security\" RecordId=\"5\" IsCurrent=\"true\"/></BookmarkList>"
+    },
+    {
+      "xml": "<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><Provider Name=\"Synthetic-Untrusted-Provider\"/><EventID>4688</EventID><TimeCreated SystemTime=\"2026-10-30T17:00:06.1234567Z\"/><EventRecordID>6</EventRecordID><Channel>Security</Channel><Computer>SYNTHETIC-PRIVATE-HOST</Computer></System><EventData><Data Name=\"TargetUserName\">SYNTHETIC-PRIVATE-USER</Data><Data Name=\"IpAddress\">192.0.2.55</Data><Data Name=\"NewProcessName\">C:\\Users\\SYNTHETIC\\private.exe</Data><Data Name=\"CommandLine\">private.exe --password DO-NOT-PERSIST</Data><Data Name=\"SubjectUserSid\">SYNTHETIC-PRIVATE-SID</Data></EventData><RenderingInfo><Message>DO-NOT-PERSIST</Message></RenderingInfo></Event>",
+      "bookmark": "<BookmarkList><Bookmark Channel=\"Security\" RecordId=\"6\" IsCurrent=\"true\"/></BookmarkList>"
+    }
+  ]
+}

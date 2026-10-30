@@ -1,6 +1,6 @@
-"""Loopback HTTP adapter for synthetic integration tests; CLI remains offline.
+"""Loopback HTTP adapter; managed Phase 3B delivery wraps it with SSM ownership checks.
 
-Never enable it against an SSM forwarded port without separate delivery approval.
+No remote/public URL, proxy or redirect is accepted. Use SsmSender for AWS delivery.
 """
 
 import json
