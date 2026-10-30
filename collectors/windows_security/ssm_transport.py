@@ -21,6 +21,12 @@ REGION = 'us-east-2'
 PROFILE = 'platform-lab'
 INSTANCE = 'i-0ae38585502b57a05'
 REMOTE_PORT = 8002
+AWS_TRANSMISSION_APPROVED = False
+
+
+def require_aws_approval():
+    if not AWS_TRANSMISSION_APPROVED:
+        raise PermissionError('AWS transmission is disabled pending explicit user approval')
 
 
 def validate_listeners(listeners):
@@ -39,6 +45,7 @@ class SsmTunnel:
         self.aws = None
 
     def _aws(self, *args):
+        require_aws_approval()
         result = subprocess.run([self.aws, *args, '--profile', PROFILE, '--region', REGION, '--output', 'json'],
                                 capture_output=True, timeout=60)
         if result.returncode:
@@ -93,6 +100,7 @@ ConvertTo-Json -InputObject $rows -Compress
         validate_listeners(self._listeners())
 
     def __enter__(self):
+        require_aws_approval()  # Before CLI, credentials, sockets or session creation.
         self.aws = shutil.which('aws')
         if not self.aws or not shutil.which('session-manager-plugin'):
             raise RuntimeError('AWS CLI and Session Manager plugin are required')
@@ -172,6 +180,7 @@ class SsmSender:
         self.http = LocalHttpSender(tunnel.port, timeout=timeout)
 
     def idempotency_ready(self):
+        require_aws_approval()
         self.tunnel.assert_alive()
         return self.http.idempotency_ready()
 
@@ -181,5 +190,6 @@ class SsmSender:
             require_real_approval()
         if not self.allow_real and not payload.get('message', '').startswith('Synthetic Windows Security event '):
             raise PermanentRejection('Actual-event transmission is disabled pending explicit approval')
+        require_aws_approval()
         self.tunnel.assert_alive()
         return self.http(payload)

@@ -10,6 +10,9 @@ for 4624, 4625 and 4688. Real Windows collection remains disabled. Historical ro
 [Phase 3 approval plan](docs/PHASE3_ROLLOUT_PLAN.md).
 The proposed [Phase 3C local Windows test](docs/PHASE3C_LOCAL_VALIDATION_PLAN.md)
 is capped at 15 records and requires explicit approval before any real-log access.
+Phase 3D integrates the validated metadata-only reader with the durable collector;
+[integration notes](docs/PHASE3D_METADATA_INTEGRATION.md) describe the synthetic tests
+and versioned resume anchor. Real collection and all AWS transmission remain disabled.
 
 A progressive hands-on lab for building, securing, automating, observing, and troubleshooting a production-style Kubernetes platform.
 

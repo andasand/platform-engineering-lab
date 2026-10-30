@@ -272,6 +272,53 @@ class IngestorIntegrationTests(unittest.TestCase):
             accepted.append(payload['event_type'])
         self.assertEqual(accepted, ['windows.logon_success', 'windows.logon_failure', 'windows.process_created'])
 
+    def test_phase3d_metadata_outbox_delivery_and_restart(self):
+        from collectors.windows_security.windows_events import (
+            open_outbox, parse_event_xml, normalize_security_event, stage_metadata_batch)
+        fixture = json.loads((ROOT / 'collectors/windows_security/fixtures/phase3b.json').read_text())
+        generation = 'metadata-api-' + uuid.uuid4().hex
+        records, expected_ids = [], []
+        for row in fixture['records']:
+            event = parse_event_xml(row['xml'], fixture['host_alias'], generation)
+            payload = normalize_security_event(event)[3]
+            if payload is not None:
+                expected_ids.append(payload['source_event_id'])
+            metadata = {k: v for k, v in event.items() if k not in ('synthetic', 'host_alias', 'generation')}
+            records.append(dict(metadata=metadata, bookmark=row['bookmark']))
+        client = self.client
+        class LocalTestSender:
+            def idempotency_ready(self):
+                return client.get('/ready').json()['capabilities']['source_event_id'] == 'v1'
+
+            def __call__(self, payload):
+                response = client.post('/events', json=payload)
+                response.raise_for_status()
+                return response.json()
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'metadata.sqlite3'
+            box = open_outbox(path)
+            try:
+                self.assertEqual(stage_metadata_batch(box, records, fixture['host_alias'], generation), 3)
+                self.assertEqual(box.flush(LocalTestSender()), 3)
+                cursor = dict(box.db.execute('SELECT * FROM source_cursors').fetchone())
+                receipts = [tuple(row) for row in box.db.execute('SELECT event_key,receipt FROM outbox ORDER BY rowid')]
+            finally:
+                box.close()
+            box = open_outbox(path)
+            try:
+                self.assertEqual(stage_metadata_batch(box, records, fixture['host_alias'], generation), 0)
+                self.assertEqual(box.flush(LocalTestSender()), 0)
+                self.assertEqual(dict(box.db.execute('SELECT * FROM source_cursors').fetchone()), cursor)
+                self.assertEqual([tuple(row) for row in box.db.execute('SELECT event_key,receipt FROM outbox ORDER BY rowid')], receipts)
+            finally:
+                box.close()
+        for source_id in expected_ids:
+            self.assertEqual(self.count(source_id), 1)
+            with psycopg.connect(DSN) as conn:
+                row = conn.execute('SELECT username,source_ip,raw_event FROM security_events WHERE source_event_id=%s', (source_id,)).fetchone()
+                self.assertIsNone(row[0]); self.assertIsNone(row[1])
+                self.assertNotIn('DO-NOT-PERSIST', json.dumps(row[2]))
+
 
 if __name__ == '__main__':
     unittest.main()

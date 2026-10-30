@@ -1,6 +1,6 @@
 """Windows 11 Event Log adapter; actual log access is locked pending approval.
 
-Synthetic XML uses the same parser, filters and outbox transaction as native data.
+Native input is allowlisted metadata only; XML is supported for fabricated fixtures.
 No EventLog API is called during import, synthetic parsing, or unit tests.
 """
 
@@ -17,8 +17,9 @@ from .collector import Outbox
 
 
 REAL_COLLECTION_APPROVED = False
-POLICY = 'windows-security-3b-synthetic-v1'
-REAL_POLICY = 'windows-security-3b-real-v1'
+POLICY = 'windows-security-3d-synthetic-metadata-v1'
+REAL_POLICY = 'windows-security-3d-real-metadata-v1'
+ANCHOR_VERSION = 'winsec-metadata-v1'
 EVENTS = {4624: ('windows.logon_success', 'INFO'), 4625: ('windows.logon_failure', 'WARNING'),
           4688: ('windows.process_created', 'INFO')}
 PROVIDER = 'Microsoft-Windows-Security-Auditing'
@@ -38,7 +39,7 @@ def safe_xml(text):
 
 def parse_event_xml(xml, host_alias, generation, synthetic=True):
     if synthetic is not True:
-        require_real_approval()
+        raise PermissionError('Full event XML is permitted only for fabricated fixtures')
     root = safe_xml(xml)
     if root.tag != '{' + NS['e'] + '}Event':
         raise ValueError('Expected Windows Event XML')
@@ -107,21 +108,76 @@ def open_outbox(path, synthetic=True):
 
 
 def stage_xml_batch(outbox, records, host_alias, generation, synthetic=True):
-    if not synthetic:
-        require_real_approval()
+    if synthetic is not True:
+        raise PermissionError('Full event XML is permitted only for fabricated fixtures')
     if not records:
         return 0
     if len(records) > 100:
         raise ValueError('Native batch exceeds 100 events')
-    events = [parse_event_xml(row['xml'], host_alias, generation, synthetic) for row in records]
-    stream = normalize_security_event(events[-1])[0]
-    cursor = dict(stream=stream, record_id=events[-1]['record_id'], bookmark=records[-1]['bookmark'],
-                  anchor_hash=hashlib.sha256(records[-1]['xml'].encode()).hexdigest())
-    bookmark = safe_xml(cursor['bookmark'])
+    metadata_rows = []
+    for row in records:
+        event = parse_event_xml(row['xml'], host_alias, generation)
+        metadata = {key: value for key, value in event.items()
+                    if key not in ('synthetic', 'host_alias', 'generation')}
+        metadata_rows.append(dict(metadata=metadata, bookmark=row['bookmark']))
+    return stage_metadata_batch(outbox, metadata_rows, host_alias, generation)
+
+
+def metadata_anchor(metadata):
+    """Versioned ASCII wire identity; excludes bookmark formatting and private fields.
+
+    The native timestamp retains all seven FILETIME fractional digits. This is
+    deliberately distinct from the six-digit API payload normalization.
+    """
+    fields = ('channel', 'provider', 'event_id', 'record_id', 'timestamp')
+    parts = [ANCHOR_VERSION, *(str(metadata[field]) for field in fields),
+             str(metadata['logon_type']) if metadata.get('logon_type') is not None else '-']
+    return hashlib.sha256('\n'.join(parts).encode('ascii')).hexdigest()
+
+
+def validate_bookmark(text, record_id):
+    if not isinstance(text, str) or len(text) > 8192:
+        raise ValueError('Invalid native bookmark')
+    bookmark = safe_xml(text)
     if bookmark.tag != 'BookmarkList' or len(bookmark) != 1 or bookmark[0].tag != 'Bookmark':
         raise ValueError('Invalid native bookmark')
-    if bookmark[0].attrib.get('Channel') != 'Security' or int(bookmark[0].attrib['RecordId']) != cursor['record_id']:
+    if bookmark[0].attrib.get('Channel') != 'Security' or bookmark[0].attrib.get('RecordId') != str(record_id):
         raise ValueError('Bookmark and staged record disagree')
+
+
+def stage_metadata_batch(outbox, records, host_alias, generation, synthetic=True):
+    if not synthetic:
+        require_real_approval()
+    if not isinstance(records, list) or len(records) > 100:
+        raise ValueError('Invalid bounded metadata batch')
+    if not records:
+        return 0
+    events = []
+    required = {'channel', 'provider', 'event_id', 'record_id', 'timestamp'}
+    for row in records:
+        if not isinstance(row, dict) or set(row) != {'metadata', 'bookmark'}:
+            raise ValueError('Unexpected native record fields')
+        metadata = row['metadata']
+        if not isinstance(metadata, dict) or not required <= metadata.keys() or metadata.keys() - required - {'logon_type'}:
+            raise ValueError('Unexpected metadata fields')
+        if (type(metadata['record_id']) is not int or not 0 < metadata['record_id'] <= 2**63 - 1
+                or type(metadata['event_id']) is not int
+                or not isinstance(metadata['timestamp'], str)
+                or not re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{7}Z', metadata['timestamp'])
+                or metadata.get('logon_type') is not None and type(metadata['logon_type']) is not int):
+            raise ValueError('Invalid native metadata')
+        if not synthetic and (metadata['channel'] != 'Security' or metadata['provider'] != PROVIDER
+                              or metadata['event_id'] not in EVENTS
+                              or metadata['event_id'] == 4624 and type(metadata.get('logon_type')) is not int
+                              or metadata['event_id'] == 4688 and 'logon_type' in metadata):
+            raise ValueError('Unexpected native source metadata')
+        validate_bookmark(row['bookmark'], metadata['record_id'])
+        event = dict(metadata, synthetic=synthetic, host_alias=host_alias, generation=generation)
+        normalize_security_event(event)  # Validate even filtered records before any transaction.
+        events.append(event)
+    stream = normalize_security_event(events[-1])[0]
+    cursor = dict(stream=stream, record_id=events[-1]['record_id'], bookmark=records[-1]['bookmark'],
+                  anchor_hash=metadata_anchor(records[-1]['metadata']))
     return outbox.stage(events, cursor=cursor)
 
 
@@ -140,18 +196,30 @@ class WindowsEventSource:
         require_real_approval()
         if outbox.policy != REAL_POLICY:
             raise ValueError('Native collection requires a distinct approved real-event outbox')
-        if not 1 <= limit <= 100:
+        if type(limit) is not int or not 1 <= limit <= 100:
             raise ValueError('Batch limit must be 1–100')
         stream = json.dumps([self.host_alias, self.generation, 'Security'], separators=(',', ':'))
         row = outbox.db.execute('SELECT * FROM source_cursors WHERE stream=?', (stream,)).fetchone()
+        checkpoint = outbox.db.execute('SELECT record_id FROM checkpoints WHERE stream=?', (stream,)).fetchone()
+        if ((row is None) != (checkpoint is None)
+                or row is not None and row['record_id'] != checkpoint['record_id']):
+            raise ValueError('Capture checkpoint and native cursor require reconciliation')
         if row is None and self.start != 'oldest':
             raise ValueError('No bookmark: approve an explicit initial position before reading')
-        config = dict(limit=limit, start=self.start, cursor=dict(row) if row else None)
+        if row:
+            validate_bookmark(row['bookmark'], row['record_id'])
+        config = dict(limit=limit, start=self.start, cursor=dict(row) if row else None,
+                      anchor_version=ANCHOR_VERSION)
         script = Path(__file__).with_name('read_security_events.ps1')
         executable = str(Path(os.environ['SystemRoot']) / 'System32/WindowsPowerShell/v1.0/powershell.exe')
         result = subprocess.run([executable, '-NoProfile', '-NonInteractive', '-File', str(script)],
                                 input=json.dumps(config), capture_output=True, text=True, encoding='utf-8', timeout=45)
         if result.returncode:
             raise RuntimeError('Windows reader stopped: permissions, stale bookmark or source gap; details suppressed')
-        records = json.loads(result.stdout)
-        return stage_xml_batch(outbox, records, self.host_alias, self.generation, synthetic=False)
+        try:
+            records = json.loads(result.stdout)
+            if not isinstance(records, list) or len(records) > limit:
+                raise ValueError('Reader exceeded requested batch limit')
+            return stage_metadata_batch(outbox, records, self.host_alias, self.generation, synthetic=False)
+        except (ValueError, KeyError, TypeError, ET.ParseError):
+            raise ValueError('Windows reader returned invalid metadata; details suppressed') from None

@@ -101,9 +101,15 @@ class WindowsAdapterTests(unittest.TestCase):
         # The policy override and process output are confined to this unit test.
         # No PowerShell process, Windows API, or network call can execute here.
         from types import SimpleNamespace
+        records = []
+        for row in self.fixture['records'][:4]:
+            metadata = win.parse_event_xml(row['xml'], self.fixture['host_alias'], self.fixture['generation'])
+            for key in ('synthetic', 'host_alias', 'generation'):
+                metadata.pop(key)
+            records.append(dict(metadata=metadata, bookmark=row['bookmark']))
         with patch.object(win, 'REAL_COLLECTION_APPROVED', True), \
              patch.dict(win.os.environ, {'SystemRoot': 'C:\\Windows'}), \
-             patch.object(win.subprocess, 'run', return_value=SimpleNamespace(returncode=0, stdout=json.dumps(self.fixture['records']))) as bridge:
+             patch.object(win.subprocess, 'run', return_value=SimpleNamespace(returncode=0, stdout=json.dumps(records))) as bridge:
             real_box = win.open_outbox(Path(self.temp.name) / 'fabricated-native.sqlite3', synthetic=False)
             try:
                 source = win.WindowsEventSource.__new__(win.WindowsEventSource)
@@ -112,7 +118,7 @@ class WindowsAdapterTests(unittest.TestCase):
                 source.start = 'oldest'
                 self.assertEqual(source.capture(real_box), 3)
                 self.assertEqual(bridge.call_args.kwargs['encoding'], 'utf-8')
-                self.assertEqual(real_box.db.execute('SELECT record_id FROM source_cursors').fetchone()[0], 6)
+                self.assertEqual(real_box.db.execute('SELECT record_id FROM source_cursors').fetchone()[0], 4)
             finally:
                 real_box.close()
 
@@ -146,7 +152,8 @@ class TunnelSafetyTests(unittest.TestCase):
 
     def test_wrong_account_does_not_start_session(self):
         tunnel = SsmTunnel()
-        with patch('collectors.windows_security.ssm_transport.shutil.which', return_value='/synthetic/tool'), \
+        with patch('collectors.windows_security.ssm_transport.AWS_TRANSMISSION_APPROVED', True), \
+             patch('collectors.windows_security.ssm_transport.shutil.which', return_value='/synthetic/tool'), \
              patch.object(tunnel, '_aws', return_value={'Account': '000000000000'}), \
              patch('collectors.windows_security.ssm_transport.subprocess.Popen') as start:
             with self.assertRaises(RuntimeError): tunnel.__enter__()

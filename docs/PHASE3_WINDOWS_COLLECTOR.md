@@ -36,15 +36,19 @@ the session opener, not each local HTTP caller; use a trusted workstation/accoun
 
 ## Implemented source adapter and privacy policy
 
-[`windows_events.py`](../collectors/windows_security/windows_events.py) parses
-structured Event XML, never localized rendered messages. The native bridge
+[`windows_events.py`](../collectors/windows_security/windows_events.py) accepts
+allowlisted metadata from the native bridge. Full Event XML parsing is confined to
+fabricated fixtures. The native bridge
 [`read_security_events.ps1`](../collectors/windows_security/read_security_events.ps1)
 uses .NET EventLogQuery/EventLogReader on the local Security channel. It filters
 Microsoft-Windows-Security-Auditing provider IDs 4624, 4625 and 4688, reads forward
 in bounded batches, and resumes using a native EventBookmark with an offset of 1.
 Microsoft documents the [bookmark seek semantics](https://learn.microsoft.com/en-us/dotnet/api/system.diagnostics.eventing.reader.eventlogreader.seek?view=netframework-4.8.1).
+Phase 3D's [`security_metadata.ps1`](../collectors/windows_security/security_metadata.ps1)
+selects only provider, channel, event ID, record ID, timestamp, and LogonType for
+4624/4625. It never requests EventData for 4688, full Event XML or rendered messages.
 
-| ID | Filter after XML parsing | Redacted result |
+| ID | Filter after metadata selection | Redacted result |
 | --- | --- | --- |
 | 4624 successful logon | Logon types 2, 7, 10 and 11 only | Event type and timestamp; no username/IP |
 | 4625 failed logon | All logon types | Event type and timestamp; no username/IP |
@@ -60,12 +64,14 @@ usernames, source IPs, paths, executable names, command lines, rendered messages
 and arbitrary EventData before SQLite persistence or network transmission.
 4688 can contain plaintext command-line arguments when enabled by audit policy;
 those fields are deliberately not retained ([Microsoft guidance](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/component-updates/command-line-process-auditing)).
-Raw XML exists only transiently in the native local pipe after future approval.
-Only the needed LogonType EventData field is parsed. DTD/entity declarations,
-malformed metadata and oversized XML are rejected. Console output contains counts,
+No full Event XML enters the native pipe. Only the needed LogonType EventData
+field is selected. DTD/entity declarations in bookmark/fixture XML,
+malformed metadata and oversized inputs are rejected. Console output contains counts,
 receipts, statuses and sanitized errors, not payloads or raw native process errors.
-The full-XML anchor hash is stored locally for log-gap detection; it is a digest,
-not a retained copy of the log. Timestamps/types still reveal activity.
+The versioned metadata anchor hash is stored locally for log-gap detection.
+It hashes only the selected values, including all seven timestamp fractional
+digits. It cannot detect changes confined to excluded fields. Timestamps/types
+still reveal activity. See [Phase 3D](PHASE3D_METADATA_INTEGRATION.md).
 
 ## Durable staging, checkpoints and retry
 
@@ -76,7 +82,7 @@ one transaction. Filtered entries advance the capture checkpoint; rejected batch
 or full queues do not. An older/replayed batch cannot move a cursor backwards.
 
 On native resume, the bridge first locates the bookmarked record and compares its
-XML anchor hash. Missing/changed anchors, stale bookmarks, retention gaps or ID
+versioned metadata anchor hash. Missing/changed anchors, stale bookmarks, retention gaps or ID
 reuse stop collection. It never silently resets a checkpoint or log generation.
 A distinct assigned alias and explicit log generation are required; a reboot is
 not a new generation. Resume without a bookmark fails until the user approves an
@@ -91,8 +97,9 @@ ID. 409/422 block and retain events. Retry exhaustion never deletes data. Identi
 sequence gaps from duplicate attempts are normal. A single-process lock protects
 each state directory; remove a stale lock only after verifying its owner is gone.
 
-Phase 3B policies are separate: `windows-security-3b-synthetic-v1` and the locked
-`windows-security-3b-real-v1`. They cannot share queued events. Policy mismatches
+Phase 3D policies are separate: `windows-security-3d-synthetic-metadata-v1` and the locked
+`windows-security-3d-real-metadata-v1`. They cannot share queued events. Old Phase 3B
+state requires explicit migration review because its anchors hashed full XML. Policy mismatches
 fail; there is no automatic conversion/relabeling of old or synthetic outboxes.
 ACKs are also bound to the delivery destination: an offline simulator outbox
 cannot be reused for AWS, and unbound historical state requires reconciliation
@@ -111,6 +118,13 @@ creating a process, touching a log or opening an AWS session. The PowerShell fil
 independently has `$Phase3BRealCollectionApproved = $false` before any EventLog API.
 These are not command-line switches. The SSM sender also refuses real-event mode
 unless the Python approval gate is enabled and the matching real policy is used.
+Phase 3D release preparation separately sets `AWS_TRANSMISSION_APPROVED = False`
+in `ssm_transport.py`; this blocks all synthetic/real SSM sessions and sends before
+AWS CLI, credential, socket or HTTP access. Historical SSM commands below are
+evidence and require new explicit approval before that gate may change.
+After any future source approval, the native reader additionally requires enabled
+Event Log Readers and rejects an elevated administrator token. No permissions or
+settings are changed by that check.
 
 Neither gate was enabled for this task. Only a future explicit user approval may
 permit changing them, choosing a separate real state directory, and exercising

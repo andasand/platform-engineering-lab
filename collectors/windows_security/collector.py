@@ -91,6 +91,21 @@ class Outbox:
     def __init__(self, path, policy=POLICY, normalizer=normalize):
         self.policy = policy
         self.normalizer = normalizer
+        # Reject legacy/unversioned state before any writable connection, DDL or
+        # interrupted-delivery recovery. The caller holds the exclusive state lock.
+        state_path = Path(path)
+        if state_path.exists():
+            probe = sqlite3.connect(state_path.resolve().as_uri() + '?mode=ro')
+            try:
+                tables = {row[0] for row in probe.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
+                if tables:
+                    if 'settings' not in tables:
+                        raise ValueError('Unversioned state requires explicit migration review')
+                    policies = probe.execute('SELECT policy FROM settings').fetchall()
+                    if policies != [(self.policy,)]:
+                        raise ValueError('Policy changed: review existing checkpoints before migration')
+            finally:
+                probe.close()
         self.db = sqlite3.connect(path)
         self.db.row_factory = sqlite3.Row
         self.db.execute('PRAGMA synchronous=FULL')
