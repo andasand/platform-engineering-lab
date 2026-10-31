@@ -1,5 +1,9 @@
 # Phase 3E controlled-release audit
 
+> Historical v1 description/results. The local [release candidate v2 review](PHASE3E_RC_V2_REVIEW.md)
+> supersedes code hashes, approval scope, mount comparisons and whole-run deadline.
+> No live approval is granted by either version.
+
 Scope: current tracked files and all Phase 3E release candidates; static review
 against the execution plan, focused failure regressions and complete synthetic
 suites. This audit grants no live authorization. No AWS contact, Windows Security

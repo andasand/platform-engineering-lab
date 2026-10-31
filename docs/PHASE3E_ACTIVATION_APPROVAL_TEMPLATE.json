@@ -1,0 +1,27 @@
+{
+  "status": "design_only_non_runnable",
+  "scope": "phase3e-one-shot-activation-v1",
+  "approved": false,
+  "approval_id": null,
+  "not_before_utc": null,
+  "expires_at_utc": null,
+  "release_commit": null,
+  "manifest_sha256": null,
+  "runner_approval_path": null,
+  "runner_approval_sha256": null,
+  "code_sha256": {},
+  "destination": null,
+  "baseline_sha256": null,
+  "recovery_evidence_sha256": null,
+  "state_dir": null,
+  "host_alias": null,
+  "generation": null,
+  "windows_identity_binding": null,
+  "approval_journal": null,
+  "gates": [],
+  "max_events": 10,
+  "run_limits": {
+    "total_seconds": 300,
+    "cleanup_reserve_seconds": 60
+  }
+}

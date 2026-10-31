@@ -43,11 +43,15 @@ class SsmTunnel:
         self.session_id = None
         self.thread = None
         self.aws = None
+        self.timeout_provider = None
+
+    def _timeout(self, maximum):
+        return self.timeout_provider(maximum) if self.timeout_provider is not None else maximum
 
     def _aws(self, *args):
         require_aws_approval()
         result = subprocess.run([self.aws, *args, '--profile', PROFILE, '--region', REGION, '--output', 'json'],
-                                capture_output=True, timeout=60)
+                                capture_output=True, timeout=self._timeout(60))
         if result.returncode:
             raise RuntimeError('AWS session operation failed; credential-bearing diagnostics suppressed')
         return json.loads(result.stdout)
@@ -72,14 +76,14 @@ ConvertTo-Json -InputObject $rows -Compress
 '''.replace('ROOT_ID', str(self.process.pid)).replace('LOCAL_PORT', str(self.port))
             executable = str(Path(os.environ['SystemRoot']) / 'System32/WindowsPowerShell/v1.0/powershell.exe')
             result = subprocess.run([executable, '-NoProfile', '-NonInteractive', '-Command', command],
-                                    capture_output=True, text=True, timeout=15)
+                                    capture_output=True, text=True, timeout=self._timeout(15))
             if result.returncode:
                 return []
             return json.loads(result.stdout)
         if not Path('/proc').exists() or shutil.which('ss') is None:
             raise RuntimeError('Listener verification requires Windows or Linux with ss')
         result = subprocess.run(['ss', '-H', '-ltnp', 'sport = :' + str(self.port)],
-                                capture_output=True, text=True, timeout=10, check=True)
+                                capture_output=True, text=True, timeout=self._timeout(10), check=True)
         rows = []
         for line in result.stdout.splitlines():
             columns = line.split()
@@ -127,15 +131,16 @@ ConvertTo-Json -InputObject $rows -Compress
         self.thread = threading.Thread(target=consume, daemon=True)
         self.thread.start()
         try:
-            deadline = time.monotonic() + self.timeout
+            deadline = time.monotonic() + self._timeout(self.timeout)
             while time.monotonic() < deadline:
+                self._timeout(1)
                 if self.process.poll() is not None:
                     raise RuntimeError('SSM session exited before forwarding was ready')
                 listeners = self._listeners()
                 if listeners and self.session_id:
                     validate_listeners(listeners)
                     return self
-                time.sleep(0.25)
+                time.sleep(self._timeout(0.25))
             raise RuntimeError('SSM port forwarding did not become ready')
         except BaseException:
             self.close()
@@ -151,20 +156,20 @@ ConvertTo-Json -InputObject $rows -Compress
                 if os.name == 'nt':
                     if self.process.poll() is None:
                         subprocess.run(['taskkill.exe', '/PID', str(self.process.pid), '/T', '/F'],
-                                       capture_output=True, timeout=15)
+                                       capture_output=True, timeout=self._timeout(15))
                 else:
                     try:
                         os.killpg(self.process.pid, signal.SIGTERM)
                     except ProcessLookupError:
                         pass
                 try:
-                    self.process.wait(timeout=10)
+                    self.process.wait(timeout=self._timeout(10))
                 except subprocess.TimeoutExpired:
                     if os.name != 'nt':
                         os.killpg(self.process.pid, signal.SIGKILL)
-                    self.process.wait(timeout=5)
+                    self.process.wait(timeout=self._timeout(5))
                 if self.thread:
-                    self.thread.join(timeout=2)
+                    self.thread.join(timeout=self._timeout(2))
             self.process = None
 
     def __exit__(self, *args):

@@ -1,0 +1,373 @@
+{
+  "authorizations": {
+    "aws_contact": false,
+    "deployment": false,
+    "gate_activation": false,
+    "live_execution": false,
+    "push": false,
+    "state_provisioning": false,
+    "windows_event_reads": false
+  },
+  "baseline": {
+    "baseline_sha256": "6ea1fb8ed94408d765f9485825ffc260efaeea35e48193f6e3a1977b4a131926",
+    "binding_rule": "Runner uses the exact unnormalized approved baseline. The normalized digest is diagnostic only and cannot replace the recovery binding.",
+    "database_snapshot": {
+      "path": "/home/bigshadow1008/.local/share/platform-lab-backups/20261030T225038Z-33e98a29/DATABASE_SNAPSHOT.json",
+      "sha256": "941e6de9a9769f41a09ffed13daf2681d7b240b433ba38caf69f741c289f14b4"
+    },
+    "freshness": "historical local evidence only; repeat approved read-only destination/baseline/health/recovery preflight before capture, then baseline/source-ID absence recheck before POST",
+    "inspection_evidence": {
+      "path": "/tmp/phase3e-preflight-evidence.DjDXpH/inspection.json",
+      "sha256": "13a7492818f9d5eb8961a7b71f94310d5b66b08ed9d22f18b2accedb15a06ac4"
+    },
+    "normalized_diagnostic_sha256": "f6c2a4b3719a5fcc615405883c2f1a963984a54d4b32ba506855d1969e74d472",
+    "record_count": 7,
+    "record_ids": [
+      1,
+      2,
+      3,
+      6,
+      10,
+      12,
+      13
+    ],
+    "recorded_sequence": 20,
+    "schema_sha256": "0b1fed708c67cdff737ff9459b72ee2d09fe0a477af07fddfbf575cd285e1571"
+  },
+  "blockers_and_risks": [
+    {
+      "blocking": true,
+      "finding": "Committed stable_baseline, baseline_digest and service comparisons preserve Docker mount-array order. Original inspection and backup differ only in order; fabricated reversal reproduces fail-closed rejection. It can fail before capture or after partial delivery.",
+      "id": "mount_order_instability",
+      "required_action": "Separately prepare/review minimal deterministic mount-order canonicalization across all baseline/service comparisons; synthetic regressions, new commit/code hashes and review manifest. Rebind recovery evidence to a canonical baseline only through separately reviewed evidence procedure; never substitute normalized digest or bypass comparisons in this manifest."
+    },
+    {
+      "blocking": true,
+      "id": "gate_activation_unimplemented",
+      "required_action": "Approve/review exact process-scoped one-shot activation mechanism for all three gates, resulting code hashes and teardown; no reusable enabled checkout/task. Current commit/manifest cannot execute live."
+    },
+    {
+      "blocking": true,
+      "id": "state_parent_missing",
+      "required_action": "Separately approve creation of exact resolved Windows parent with reviewed owner/DACL procedure; then verify native token/ownership/reparse/inheritance/non-sync requirements. No parent or child created here."
+    },
+    {
+      "blocking": true,
+      "id": "quiet_window_unconfirmed",
+      "required_action": "Operator must assign quiet window, confirm no competing collector/producer and approve exact alias/generation/absolute state path in protected candidate."
+    },
+    {
+      "blocking": true,
+      "id": "fresh_remote_preflight_pending",
+      "required_action": "After explicit live approval repeat all destination/database/recovery checks before capture; historical checksum verification does not establish current AWS state."
+    },
+    {
+      "blocking": true,
+      "id": "runtime_evidence_paths",
+      "required_action": "Candidate uses existing Windows UNC read path to WSL backup; validate archive/evidence hashes and availability under actual Windows runner identity. If relocating to approved protected storage, preserve bytes and rehash/reapprove exact final paths/file."
+    },
+    {
+      "blocking": false,
+      "finding": "No whole-run deadline; 60-second bound applies to delivery. Approval must explicitly accept this scope, or separately review a watchdog candidate.",
+      "id": "deadline_scope"
+    },
+    {
+      "blocking": false,
+      "finding": "Pseudonymous keys and timestamps reveal activity; default retention indefinite pending decision. AWS operational network/audit metadata is outside event-field allowlist. No exact audit/metrics retention durations verified.",
+      "id": "privacy_and_retention"
+    },
+    {
+      "blocking": false,
+      "finding": "Native ACL/WES/SSM behavior remains live-runtime validation; hard kill may leave session reconciliation. No automatic outbox recovery. Key and backup remain on one workstation failure domain; independent secured key copy not verified. Logical restore did not test production cutover or monitoring-volume restore.",
+      "id": "platform_and_recovery_limits"
+    }
+  ],
+  "candidate_runner_approval": {
+    "path": "/tmp/phase3e-live-approval-review-4fc7a8a4729b40aa/runner-approval.candidate.json",
+    "reason": "quiet_window_confirmed remains false; all three gates remain false; activation mechanism absent; state parent absent; mount-order issue unresolved",
+    "runnable": false,
+    "runtime_path_change_policy": "Any path, quiet-window, baseline or code change requires regenerated candidate and separately reviewed final file SHA-256",
+    "sha256": "e7ce3051a04955b83a135f54c8fb1ab56da3f38f2b96a6dd638a1d994d7e1cdd"
+  },
+  "capture": {
+    "channel": "Security",
+    "ids": [
+      4624,
+      4625,
+      4688
+    ],
+    "invocations": 1,
+    "logon_types_4624": [
+      2,
+      7,
+      10,
+      11
+    ],
+    "logon_types_4625": "any",
+    "no_extra_reads": "no eleventh probe, second query, anchor read, resume, fallback, recapture or event generation",
+    "ordering": "ascending record ID, ReverseDirection=false, BatchSize=1",
+    "provider": "Microsoft-Windows-Security-Auditing",
+    "selected_fields": [
+      "provider",
+      "channel",
+      "event_id",
+      "record_id",
+      "TimeCreated",
+      "LogonType only for 4624/4625",
+      "serialized .NET EventBookmark metadata"
+    ],
+    "total_max_events": 10,
+    "window": "inclusive T0 minus 24h through T0; freeze T0 only after successful preflights",
+    "zero_events": "inconclusive, zero POSTs, stop"
+  },
+  "cleanup": {
+    "always": [
+      "stop sending, dispose source/selector/event handles, close SQLite and lock handles",
+      "cancel only owned outstanding SSM command; terminate only owned managed session/process tree",
+      "verify reserved local port closed on IPv4 and IPv6; cleanup failure suppresses success",
+      "retain isolated state and protected reconciliation identifiers; revoke any future approved ephemeral gate authorization after cleanup"
+    ],
+    "never": [
+      "delete or migrate legacy state",
+      "automatically remove trial state or database rows",
+      "reset sequences, truncate, undo migration or restore production",
+      "stop/restart deployed services or change permissions/configuration",
+      "enable continuous collection or automatically recapture after failure"
+    ]
+  },
+  "code": {
+    "commit": "82f06e4efe087f8cc82ad582c16994651dae7035",
+    "files": {
+      "collectors/windows_security/collector.py": "5671da6c1809da70369729eee54b01691db358dc86aa204bdf30a55f0d4632fb",
+      "collectors/windows_security/local_transport.py": "0233d18887aac6cc624199ac5bd7537dce2c305418e78a2ae19c2f8b1f666f2b",
+      "collectors/windows_security/phase3b.py": "b937bca3063f322180a7e6b9403d8a2643f68a281122b9cc0198e190ca87c7e9",
+      "collectors/windows_security/phase3e.py": "4f451af3b0cfea17d38b57ab580d37e4ebbc35aca29b80efc5e5a0d6dd42faf7",
+      "collectors/windows_security/phase3e_live.py": "320ff819eb354c83004af358c27f6131287fa338de8ee55c93c7ed6dffb74679",
+      "collectors/windows_security/phase3e_metadata.ps1": "18f2b15f39e5425e330dd3a6f347acf9d3c50de48788bbc9c400522b3626de59",
+      "collectors/windows_security/phase3e_remote.py": "50915986a9e8ceddc8316d897832af13350fd4ca97527b14d63b2037b5d607e2",
+      "collectors/windows_security/read_security_events.ps1": "7cd5a96c4f7c831e8f209c1c2f82cea15d5cbf2db5067dfe765a336d4df1f134",
+      "collectors/windows_security/security_metadata.ps1": "718c9d4d9278df36905ebf2deb3e2099d81e3680004575fc9dd7ac9661419070",
+      "collectors/windows_security/ssm_transport.py": "656e062c67d20ed0fe5eea06ab939c25dbb21be2b5c8c958b28ffef96ed09f7c",
+      "collectors/windows_security/windows_events.py": "7e84708ff0b4b4d3326e5631431956c5672a5926ee116ef48007cb4992456bcb"
+    },
+    "inventory_path": "docs/PHASE3E_CODE_SHA256.json",
+    "inventory_sha256": "9330e867820a7106d532fb3155f6fc6fc1277cfa287204a3f06580d8ccdce0b8",
+    "reviewed_documents": {
+      "docs/PHASE3E_CONTROLLED_DELIVERY_PLAN.md": "871c98c62e0d7f890b47b145b22d019b7ca01e61027d97efa2c79fad9c000239",
+      "docs/PHASE3E_IMPLEMENTATION_REVIEW.md": "c2a9f40c77b40c57f40aab54103c2c22d0871c630be49beaa734b605b62d0c80",
+      "docs/PHASE3E_RELEASE_AUDIT.md": "b054e7db61dc46b33a579f822c07b4c10394a2cd6b4e05860c351e3dfbb51c62"
+    }
+  },
+  "delivery": {
+    "backoff": "min(30, 0.5 * 2^(attempt-1)) * uniform[0.5,1]; persist next retry time; never extend budgets",
+    "concurrent_requests": 1,
+    "delivery_deadline_seconds_from_first_post": 60,
+    "duplicate_proof": "after all ACKs, exactly one identical saved payload if per-key/total/deadline budgets remain; original receipt and unchanged database rows required; otherwise stopped/incomplete",
+    "max_attempts_per_source_id_including_duplicate": 5,
+    "max_posts_total_including_duplicate": 50,
+    "max_retries_per_source_id": 4,
+    "one_payload_per_request": true,
+    "post_endpoint": "/events",
+    "request_timeout_rule": "minimum of 10 seconds and remaining monotonic delivery deadline; owned connection cancellation bounds whole response",
+    "request_timeout_seconds_max": 10,
+    "retry_source": "same committed durable outbox bodies and original IDs only; no Windows reread"
+  },
+  "destination": {
+    "account": "598387452073",
+    "api_title": "Security Log Ingestor",
+    "api_version": "0.1.0",
+    "binding": "ssm:598387452073:us-east-2:i-0ae38585502b57a05:8002",
+    "database": "data_engineering",
+    "database_role": "pipeline_user",
+    "deployed_revision": "be5fd6dec0cb85f9f3199944a45f0390b12b982c",
+    "host_and_container_api_sha256": "3bcca051542de401bc68b04ed2bf37a9895e662d1d23d7b23d331eafb0149858",
+    "instance": "i-0ae38585502b57a05",
+    "port": 8002,
+    "profile": "platform-lab",
+    "region": "us-east-2",
+    "transport": "owned AWS-StartPortForwardingSession to remote loopback:8002; no public/direct fallback"
+  },
+  "gates": {
+    "read_security_events.ps1.Phase3BRealCollectionApproved": false,
+    "ssm_transport.AWS_TRANSMISSION_APPROVED": false,
+    "windows_events.REAL_COLLECTION_APPROVED": false
+  },
+  "local_verification": {
+    "all_eleven_code_hashes_and_commit": true,
+    "all_three_gates_disabled": true,
+    "archive_checksum": true,
+    "aws_contact": false,
+    "cms_authenticated_format": true,
+    "collector_state_created": false,
+    "gate_activation": false,
+    "new_full_test_run": false,
+    "order_only_mismatch_reproduced_without_events": true,
+    "prior_release_tests": {
+      "powershell_assertions_passed": 1020,
+      "python_passed": 104,
+      "source": "committed release audit; historical results, not rerun here"
+    },
+    "review_docs_match_commit": true,
+    "seven_record_schema_sequence_match": true,
+    "sidecar_agreement": true,
+    "verification_flags_and_evidence_binding": true,
+    "windows_path_probe": "read environment and Test-Path only; missing parent and reachable UNC recovery directory",
+    "windows_security_reads": false
+  },
+  "manifest_version": "phase3e-live-execution-review-v1",
+  "outbound_event_payload": {
+    "event_type": {
+      "4624": "windows.logon_success",
+      "4625": "windows.logon_failure",
+      "4688": "windows.process_created"
+    },
+    "message": "Windows Security event <4624|4625|4688>; source_event_key=<64-hex-key>",
+    "service": "windows-security-collector",
+    "severity": {
+      "4624": "INFO",
+      "4625": "WARNING",
+      "4688": "INFO"
+    },
+    "source_event_id": "winsec:v1: + lowercase SHA-256(compact JSON [host_alias,generation,\"Security\"] + \":\" + decimal record ID)",
+    "source_ip": null,
+    "timestamp": "event TimeCreated normalized to UTC, truncated to six fractional digits, Z suffix",
+    "username": null
+  },
+  "precise_future_approvals": [
+    "review/approve mount-order correction and canonical recovery-binding procedure, new commit and all resulting code hashes; retain current commit as source baseline, not silently superseded",
+    "review/approve one-shot process-scoped activation of all three gates and teardown; preserve committed disabled defaults",
+    "approve separate Windows state-parent provisioning procedure; approve exact absolute child path, alias and generation, no legacy migration",
+    "confirm quiet ingestion window and authorize fresh AWS identity/SSM/API/PostgreSQL/read-only baseline, reconciliation and cleanup operations",
+    "approve encrypted archive SHA-256, verification/restore evidence hashes, exact runtime evidence paths and seven-record baseline binding",
+    "approve one capture <=10 total, fixed 24h/provider/ID/logon scope; eight-field event egress, PostgreSQL storage and pseudonymous correlation/operational metadata",
+    "approve 5 attempts per ID, 50 total POSTs including one duplicate, 60s delivery/10s request bounds and explicit absence of whole-run deadline; retain durable outbox without recapture",
+    "approve state/row/recovery/audit retention and owned-resource cleanup; separate approval for any later deletion, interrupted-run outbox-only recovery or production restore",
+    "review regenerated complete runner-approval JSON and its new SHA-256 after prerequisites are met; explicit instruction to execute exactly once. This review manifest and its non-runnable candidate do not grant that instruction"
+  ],
+  "preflight_order": [
+    "verify separately approved activation mechanism, final approval hash/code hashes and exact arguments; verify native non-elevated Windows token and fresh-state/ACL requirements",
+    "exclusively initialize isolated state and capture_started=false; this is after future execution approval only",
+    "validate STS account/profile/region, SSM target online, owned private tunnel and API health/readiness/source-ID capability",
+    "read-only verify deployed revision/API checksum, services/health/scrape freshness, schema, seven complete baseline row digests and monotonic sequence; verify recovery archive/evidence hashes and exact baseline binding",
+    "only then commit capture latch, freeze time and perform one capture; atomically stage metadata-only payloads/checkpoint/bookmark",
+    "validate exact outbound allowlist and baseline unchanged/all trial keys absent before first POST",
+    "bounded delivery, read-only reconciliation, one duplicate proof, final read-only verification and unconditional owned-resource cleanup"
+  ],
+  "prepared_at_utc": "2026-10-30T23:20:08.898033+00:00",
+  "privacy": {
+    "exact_payload_keys": 8,
+    "local_state": "redacted payloads, pseudonymous keys, receipts, attempts, alias/generation/channel, numeric checkpoint, bookmark, selected-metadata hash anchor and trial/POST ledger",
+    "operational_egress": "AWS account/session/instance IDs, network source addresses and ordinary SSM/CloudTrail/HTTP audit metadata; remote read-only verifier exchanges trial source IDs/digests, baseline IDs/digests and service/schema evidence",
+    "prohibited": [
+      "raw event XML",
+      "rendered event messages",
+      "usernames or account/domain/SID values",
+      "event IP addresses/ports",
+      "computer names",
+      "command lines/executable paths",
+      "process IDs/logon IDs"
+    ],
+    "report": "aggregate per-ID read/staged/ACKed/verified counts, total POSTs, validation/cleanup flags, fixed stop identifiers only; no per-event fields/digests/keys in console"
+  },
+  "recovery": {
+    "archive_path": "/home/bigshadow1008/.local/share/platform-lab-backups/20261030T225038Z-33e98a29/postgres-backup-20261030T225038Z-33e98a29.tar.gz.cms",
+    "archive_sha256": "1f058b627c4cc4e758a5a0112f8ef9ea704bd1ce76dc31fea61c49087ae5ff9a",
+    "baseline_sha256": "6ea1fb8ed94408d765f9485825ffc260efaeea35e48193f6e3a1977b4a131926",
+    "encryption": "DER CMS AuthEnvelopedData AES-256-GCM; separate filesystem-protected RSA recovery key",
+    "permissions": {
+      "directory": "0700",
+      "files": "0600"
+    },
+    "private_key_policy": "Keep separate, off-instance, outside Git; never send to AWS or collector. No key access or decryption in this preparation.",
+    "restore_evidence_path": "/home/bigshadow1008/.local/share/platform-lab-backups/20261030T225038Z-33e98a29/restore-evidence.json",
+    "restore_evidence_sha256": "a441c5e8d38557fb5dacea6c8a89bea2821f542de836dd478cb4f3c0fbdb8a96",
+    "verification_path": "/home/bigshadow1008/.local/share/platform-lab-backups/20261030T225038Z-33e98a29/VERIFICATION.json",
+    "verification_sha256": "9971b6e3bf4e1b7b5b221c04fdcddc2b80391968cce401fa29c776c9cc847a27",
+    "verified_flags": {
+      "all_record_fingerprints_match": true,
+      "authenticated_decryption": true,
+      "cleanup_verified": true,
+      "complete_database_schema_match": true,
+      "internal_checksums": true,
+      "isolated_restore_verified": true,
+      "network_disabled": true,
+      "production_unchanged": true,
+      "ram_backed": true,
+      "schema_constraints_indexes_match": true,
+      "sequence_match": true,
+      "tamper_rejected": true
+    },
+    "windows_access": "UNC directory reachable in read-only probe; exact runtime archive/evidence hashes and permissions must be reverified"
+  },
+  "retention": {
+    "local": "retain protected isolated state, outbox including pending/uncertain payloads, original source IDs, receipts, checkpoint/bookmark, trial and POST ledger until successful reconciliation AND explicit later retention/deletion approval; no automatic TTL or restart/drain",
+    "operational": "existing Prometheus/Grafana and AWS audit/session records follow current configured retention; actual durations not reverified locally and no settings changes authorized",
+    "postgresql": "retain all baseline rows and N redacted validation rows by default; no automatic deletion/TTL; later deletion needs separate approval restricted to exact verified trial keys/receipts/digests",
+    "recovery": "retain encrypted checkpoint and separate protected key under existing recovery policy; no cleanup of historical archives/keys"
+  },
+  "state": {
+    "absolute_path_in_protected_candidate": true,
+    "generation": "phase3e-4fc7a8a4729b40aa",
+    "host_alias": "phase3e-workstation-01",
+    "parent": "%LOCALAPPDATA%\\PlatformEngineeringLab\\phase3e",
+    "parent_exists": false,
+    "requirements": [
+      "native Windows Python; existing non-elevated token with enabled Event Log Readers SID S-1-5-32-573",
+      "existing approved parent with safe owner/DACL and no reparse ancestors; no cloud-synced path",
+      "nonexistent exact direct-child path; exclusive creation and retained collector.lock",
+      "new real-policy outbox, policy windows-security-3d-real-metadata-v1, immutable SSM delivery binding",
+      "reject existing, empty, symlink, legacy or interrupted state without opening/modifying it",
+      "durably commit capture_started before native launch; atomically stage outbox/checkpoint/bookmark before capture_complete",
+      "interruption forbids any recapture or replacement directory/generation; separate approval required for retained-outbox-only recovery"
+    ],
+    "state_created": false,
+    "state_leaf": "phase3e-4fc7a8a4729b40aa"
+  },
+  "status": "review_only_blocked_no_live_authorization",
+  "stop_code_allowlist": [
+    "preflight_failed",
+    "state_exists",
+    "baseline_changed",
+    "source_validation_failed",
+    "privacy_failed",
+    "destination_mismatch",
+    "recovery_failed",
+    "delivery_deadline",
+    "delivery_budget",
+    "ack_mismatch",
+    "delivery_uncertain",
+    "delivery_blocked",
+    "verification_failed",
+    "duplicate_incomplete",
+    "interrupted",
+    "state_failed",
+    "cleanup_failed"
+  ],
+  "stop_conditions": [
+    "any commit/code/approval/recovery hash, destination, database, schema, service identity or baseline mismatch",
+    "missing/unsafe/existing state, unsafe/reparse ACL path, active competing producer or elevated/unauthorized Windows token",
+    "missing/false gate authorization or quiet-window confirmation; missing/stale recovery evidence",
+    "unhealthy/stale service, denied access, readiness/capability mismatch, tunnel death or non-owned/non-loopback listener",
+    "unexpected provider/channel/event ID/logon type/time/order, invalid timestamp/bookmark, cursor/checkpoint mismatch, >10 records or privacy/allowlist violation",
+    "unexpected existing source IDs, concurrent ingestion or baseline/schema/row/service change",
+    "409/422/permanent rejection, invalid/mismatched ACK, unknown/blocked delivery, retry/POST/deadline exhaustion, duplicate proof incomplete",
+    "interruption, partial delivery, verification/privacy failure or cleanup failure; no automatic fix, recapture, state reset, retry-budget reset or replacement run"
+  ],
+  "storage_and_grafana": {
+    "grafana": "existing Prometheus panels only: possible request-rate/latency increase and scrape health; no PostgreSQL datasource or individual event display; small sample may not be visible",
+    "postgresql": "security_events: source_event_id TEXT UNIQUE, timestamp -> event_time TIMESTAMPTZ, service/event_type/severity/message TEXT; source_ip INET SQL NULL, username TEXT SQL NULL; raw_event JSONB is exactly the eight redacted fields; AWS generates id BIGINT and created_at TIMESTAMPTZ"
+  },
+  "timeouts": {
+    "aws_cli_seconds_live_adapter": 30,
+    "aws_cli_seconds_tunnel_adapter": 60,
+    "limitation": "60 seconds bounds delivery, not whole trial; preflight, verification and cleanup can extend total runtime. Remote AWS CLI calls may overrun the poll-loop deadline by one call. No overall watchdog implemented.",
+    "native_process_seconds": 45,
+    "native_read_calls_max": 10,
+    "native_read_wait_seconds": 2,
+    "overall_wall_clock_timeout_seconds": null,
+    "remote_command_execution_seconds": 90,
+    "remote_poll_deadline_seconds": 100,
+    "remote_sql_statement_seconds": 10,
+    "ssm_tunnel_open_seconds": 45
+  }
+}

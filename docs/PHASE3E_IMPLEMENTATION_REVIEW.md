@@ -1,5 +1,9 @@
 # Phase 3E one-shot runner — implementation review
 
+> Historical v1 description/results. The local [release candidate v2 review](PHASE3E_RC_V2_REVIEW.md)
+> supersedes code hashes, approval scope, mount comparisons and whole-run deadline.
+> No live approval is granted by either version.
+
 Status: **implemented and tested with fabricated data only; no live approval**.
 No Windows Security events or AWS services were accessed. No push, deployment,
 Windows permission/settings change, legacy migration or service change occurred.

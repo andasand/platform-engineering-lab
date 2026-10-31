@@ -235,12 +235,121 @@ class OneShotTests(unittest.TestCase):
         self.assertEqual(result['stop_reason'], 'cleanup_failed')
         self.assertFalse(result['cleanup_ok'])
 
+    def test_reconciliation_write_failure_does_not_skip_owned_resource_cleanup(self):
+        self.backend.command_id='fabricated-command'
+        original=trial.save
+        def fail_evidence(box,name,value):
+            if name=='cleanup_reconciliation':raise sqlite3.OperationalError('fabricated disk failure')
+            return original(box,name,value)
+        with patch.object(trial,'save',side_effect=fail_evidence):result=self.run_trial()
+        self.assertIn('close',self.backend.calls)
+        self.assertEqual(result['status'],'stopped')
+        self.assertFalse(result['cleanup_ok'])
+        self.assertTrue((self.path/'outbox.sqlite3').is_file())
+
     def test_deadline_prevents_second_post(self):
         def slow(_): self.clock.sleep(61)
         self.backend.send_fault = slow
         result = self.run_trial()
         self.assertEqual(result['stop_reason'], 'delivery_deadline')
         self.assertEqual(result['posts'], 1)
+
+    def test_whole_run_expiry_in_preflight_never_starts_capture(self):
+        original=self.backend.preflight
+        def delayed():
+            value=original();self.clock.sleep(240);return value
+        self.backend.preflight=delayed
+        result=self.run_trial()
+        self.assertEqual(result['stop_reason'],'run_deadline')
+        self.assertTrue(result['cleanup_ok'])
+        self.assertNotIn('capture',self.backend.calls)
+        self.assertEqual(result['posts'],0)
+        with self.state() as db:
+            self.assertFalse(json.loads(db.execute("SELECT value FROM trial WHERE name='capture_started'").fetchone()[0]))
+
+    def test_whole_run_expiry_during_capture_keeps_latch_and_forbids_recapture(self):
+        original=self.backend.capture
+        def delayed(*args):
+            rows=original(*args);self.clock.sleep(240);return rows
+        self.backend.capture=delayed
+        result=self.run_trial()
+        self.assertEqual(result['stop_reason'],'run_deadline')
+        self.assertEqual(result['posts'],0)
+        with self.state() as db:
+            self.assertTrue(json.loads(db.execute("SELECT value FROM trial WHERE name='capture_started'").fetchone()[0]))
+            self.assertFalse(json.loads(db.execute("SELECT value FROM trial WHERE name='capture_complete'").fetchone()[0]))
+        before=(self.path/'outbox.sqlite3').read_bytes()
+        self.assertEqual(self.run_trial()['stop_reason'],'state_exists')
+        self.assertEqual((self.path/'outbox.sqlite3').read_bytes(),before)
+        self.assertEqual(self.backend.calls.count('capture'),1)
+
+    def test_whole_run_expiry_after_staging_retains_original_outbox(self):
+        self.backend.before_delivery=lambda *args:self.clock.sleep(240)
+        result=self.run_trial()
+        self.assertEqual(result['stop_reason'],'run_deadline')
+        self.assertEqual(result['posts'],0)
+        with self.state() as db:
+            self.assertEqual(db.execute('SELECT state,count(*) FROM outbox GROUP BY state').fetchall(),[('pending',3)])
+            self.assertEqual(db.execute('SELECT count(*) FROM source_cursors').fetchone()[0],1)
+            self.assertEqual(db.execute('SELECT count(*) FROM post_ledger').fetchone()[0],0)
+        self.assertEqual(self.backend.calls.count('capture'),1)
+
+    def test_sql_progress_budget_reserves_cleanup_time_and_retains_pending_state(self):
+        original=win.open_outbox
+        holder={}
+        def opened(*args,**kwargs):
+            holder['box']=original(*args,**kwargs)
+            return holder['box']
+        def slow_sql(*args):
+            self.clock.value=240
+            holder['box'].db.execute('WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<10000) SELECT sum(x) FROM n').fetchone()
+        self.backend.before_delivery=slow_sql
+        with patch.object(win,'open_outbox',side_effect=opened):result=self.run_trial()
+        self.assertEqual(result['stop_reason'],'run_deadline')
+        self.assertTrue(result['cleanup_ok'])
+        with self.state() as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM outbox').fetchone()[0],3)
+            self.assertEqual(json.loads(db.execute("SELECT value FROM trial WHERE name='summary'").fetchone()[0]),result)
+        self.assertEqual(self.backend.calls.count('capture'),1)
+
+    def test_whole_run_expiry_in_delivery_preserves_uncertain_or_acked_receipt(self):
+        self.backend.before_delivery=lambda *args:self.clock.sleep(239)
+        self.backend.send_fault=lambda p:self.clock.sleep(1)
+        result=self.run_trial()
+        self.assertEqual(result['stop_reason'],'run_deadline')
+        self.assertEqual(result['posts'],1)
+        with self.state() as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM post_ledger').fetchone()[0],1)
+            self.assertEqual(db.execute('SELECT count(*) FROM outbox').fetchone()[0],3)
+        self.assertEqual(self.backend.calls.count('capture'),1)
+
+    def test_whole_run_expiry_in_verification_prevents_duplicate_post(self):
+        original=self.backend.verify
+        def delayed(*args):
+            result=original(*args);self.clock.sleep(240);return result
+        self.backend.verify=delayed
+        result=self.run_trial()
+        self.assertEqual(result['stop_reason'],'run_deadline')
+        self.assertEqual(result['posts'],3)
+        with self.state() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM outbox WHERE state='acked'").fetchone()[0],3)
+            self.assertEqual(db.execute("SELECT count(*) FROM post_ledger WHERE kind='proof'").fetchone()[0],0)
+        self.assertEqual(self.backend.calls.count('capture'),1)
+
+    def test_cleanup_is_included_in_absolute_deadline_and_cannot_report_success(self):
+        self.backend.command_id='fabricated-command'
+        self.backend.tunnel=SimpleNamespace(session_id='fabricated-session',port=18002,process=SimpleNamespace(pid=12345))
+        def delayed_close():self.clock.sleep(300);return True
+        self.backend.close=delayed_close
+        result=self.run_trial()
+        self.assertEqual(result['status'],'stopped')
+        self.assertEqual(result['stop_reason'],'run_deadline')
+        self.assertFalse(result['cleanup_ok'])
+        self.assertEqual(self.backend.calls.count('capture'),1)
+        self.assertTrue((self.path/'outbox.sqlite3').exists())
+        with self.state() as db:
+            saved=json.loads(db.execute("SELECT value FROM trial WHERE name='cleanup_reconciliation'").fetchone()[0])
+            self.assertEqual(saved,dict(command_id='fabricated-command',pending_session='fabricated-session',pending_port=18002,process_id=12345))
 
     def test_changed_baseline_and_failed_verification_are_not_ignored(self):
         self.backend.before_delivery = Mock(side_effect=RuntimeError('SECRET_CANARY'))
@@ -286,10 +395,86 @@ class OneShotTests(unittest.TestCase):
 
 
 class AdapterSafetyTests(unittest.TestCase):
+    def mount_baseline(self):
+        result=dict(records=[dict(id=n,digest='a'*64) for n in live.BASELINE_IDS],count=7,
+                    column_ok=True,constraint_ok=True,sequence=20,revision=live.REVISION,
+                    scrapes_ok=True,api_sha256='b'*64,schema_sha256='c'*64,trial={},
+                    services=[dict(name=n,status='running',health='healthy') for n in
+                              ('postgres','eventflow','log-ingestor','prometheus','grafana')])
+        result['services'][0]['mounts']=[
+            dict(Destination='/data',Source='/volumes/data',Type='volume',Name='data',
+                 Driver='local',Mode='rw',RW=True,Propagation='',Options={'nocopy':True}),
+            dict(Destination='/config',Source='/host/config',Type='bind',Mode='ro',RW=False,Propagation='rprivate')]
+        return result
+
+    def test_mount_order_is_ignored_in_digest_and_every_live_comparison(self):
+        baseline=self.mount_baseline(); reordered=copy.deepcopy(baseline)
+        reordered['services'][0]['mounts'].reverse()
+        self.assertEqual(live.baseline_digest(baseline),live.baseline_digest(reordered))
+        self.assertEqual(live.stable_baseline(baseline),live.stable_baseline(reordered))
+        self.assertNotEqual(baseline['services'],reordered['services'])  # No input mutation.
+        backend=live.LiveBackend(Path('unused'),'a'*64)
+        with patch.object(backend,'remote',return_value=reordered):
+            backend.before_delivery(baseline,[])
+            self.assertEqual(backend.verify(baseline,[],{}),baseline['records'])
+
+    def test_every_mount_field_and_unknown_option_change_remains_significant(self):
+        baseline=self.mount_baseline()
+        changes={'Destination':'/other','Source':'/other','Type':'bind','Name':'other',
+                 'Driver':'other','Mode':'ro','RW':False,'Propagation':'shared',
+                 'Options':{'nocopy':False},'FutureOption':'new'}
+        for field,value in list(changes.items())+[('RW',1),('Options',{'nocopy':1})]:
+            with self.subTest(field=field):
+                changed=copy.deepcopy(baseline);changed['services'][0]['mounts'][0][field]=value
+                self.assertNotEqual(live.baseline_digest(baseline),live.baseline_digest(changed))
+                backend=live.LiveBackend(Path('unused'),'a'*64)
+                with patch.object(backend,'remote',return_value=changed):
+                    with self.assertRaisesRegex(trial.StopTrial,'baseline_changed'):backend.before_delivery(baseline,[])
+                    with self.assertRaisesRegex(trial.StopTrial,'verification_failed'):backend.verify(baseline,[],{})
+        for transform in (lambda m:m.pop(),lambda m:m.append(copy.deepcopy(m[0])),lambda m:m[0].pop('Destination')):
+            changed=copy.deepcopy(baseline);transform(changed['services'][0]['mounts'])
+            try: actual=live.baseline_digest(changed)
+            except ValueError:continue
+            self.assertNotEqual(live.baseline_digest(baseline),actual)
+
+    def test_native_and_aws_subprocess_timeouts_shrink_and_expiry_launches_nothing(self):
+        clock=Clock();backend=live.LiveBackend(Path('unused'),'a'*64)
+        backend.run_budget=trial.RunDeadline(clock)
+        clock.value=239.5
+        with patch.object(live.win,'require_real_approval'),patch.object(live.ssm,'require_aws_approval'), \
+             patch.dict(live.os.environ,{'SystemRoot':'C:\\Windows'}), \
+             patch.object(live.shutil,'which',return_value='fabricated-aws'), \
+             patch.object(live.subprocess,'run',return_value=SimpleNamespace(returncode=0,stdout='{}')) as process:
+            backend.native({'phase':'3e_preflight'})
+            self.assertEqual(process.call_args.kwargs['timeout'],.5)
+            backend.aws('sts','get-caller-identity')
+            self.assertEqual(process.call_args.kwargs['timeout'],.5)
+            clock.value=240
+            with self.assertRaisesRegex(trial.StopTrial,'run_deadline'):backend.native({'phase':'3e'})
+            with self.assertRaisesRegex(trial.StopTrial,'run_deadline'):backend.aws('sts','get-caller-identity')
+            self.assertEqual(process.call_count,2)
+            backend._closing=True
+            self.assertEqual(backend.io_timeout(90),10)
+            clock.value=300
+            with self.assertRaisesRegex(trial.StopTrial,'run_deadline'):backend.io_timeout()
+
+    def test_cleanup_subprocesses_share_remaining_absolute_budget(self):
+        clock=Clock();backend=live.LiveBackend(Path('unused'),'a'*64)
+        backend.run_budget=trial.RunDeadline(clock);backend._closing=True
+        tunnel=live.ssm.SsmTunnel();tunnel.aws='fabricated-aws';tunnel.timeout_provider=backend.io_timeout
+        clock.value=299.25
+        with patch.object(live.ssm,'require_aws_approval'),patch.object(live.ssm.subprocess,'run',return_value=SimpleNamespace(returncode=0,stdout=b'{}')) as process:
+            tunnel._aws('ssm','terminate-session','--session-id','fabricated')
+            self.assertEqual(process.call_args.kwargs['timeout'],.75)
+            clock.value=300
+            with self.assertRaises(trial.StopTrial):tunnel._aws('ssm','terminate-session','--session-id','fabricated')
+            process.assert_called_once()
+
     def test_manifest_pins_code_scope_and_destination_without_gate_override(self):
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/'approval.json'
-            approval=dict(scope='phase3e-one-shot-v1',max_events=10,quiet_window_confirmed=True,
+            approval=dict(scope='phase3e-one-shot-v2',max_events=10,quiet_window_confirmed=True,
+                          run_limits=dict(total_seconds=300,cleanup_reserve_seconds=60),
                           destination=dict(account=live.ssm.ACCOUNT,region=live.ssm.REGION,instance=live.ssm.INSTANCE,port=8002,profile=live.ssm.PROFILE),
                           code_sha256={name:live.file_hash(live.ROOT/name) for name in live.CODE_FILES})
             def check(a):
@@ -301,6 +486,10 @@ class AdapterSafetyTests(unittest.TestCase):
             with patch.object(live.win,'require_real_approval'),patch.object(live.ssm,'require_aws_approval'),patch.object(live,'os',SimpleNamespace(name='nt')):
                 self.assertEqual(check(approval).approval,approval)
                 bad=copy.deepcopy(approval);bad['max_events']=11
+                with self.assertRaises(trial.StopTrial):check(bad)
+                bad=copy.deepcopy(approval);bad['scope']='phase3e-one-shot-v1'
+                with self.assertRaises(trial.StopTrial):check(bad)
+                bad=copy.deepcopy(approval);bad['run_limits']['total_seconds']=301
                 with self.assertRaises(trial.StopTrial):check(bad)
                 bad=copy.deepcopy(approval);bad['destination']['account']='wrong'
                 with self.assertRaises(trial.StopTrial):check(bad)

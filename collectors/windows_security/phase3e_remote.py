@@ -19,10 +19,30 @@ SERVICES = ('postgres', 'eventflow', 'log-ingestor', 'prometheus', 'grafana')
 FIELDS = {'source_event_id', 'timestamp', 'service', 'event_type', 'severity', 'source_ip', 'username', 'message'}
 
 
+def canonical_services(services):
+    """Ignore mount-list order only; retain every mount field and option exactly."""
+    result = []
+    for service in services:
+        item = dict(service)
+        if 'mounts' in item:
+            mounts = item['mounts']
+            if not isinstance(mounts, list) or any(not isinstance(m, dict) or not isinstance(m.get('Destination'), str) for m in mounts):
+                raise ValueError('mount_format')
+            if len({m['Destination'] for m in mounts}) != len(mounts):
+                raise ValueError('mount_duplicate')
+            item['mounts'] = sorted((dict(m) for m in mounts), key=lambda m: json.dumps(m, sort_keys=True, separators=(',', ':')))
+        result.append(item)
+    return result
+
+
 def canonical_payload(payload):
     p = dict(payload)
     p['timestamp'] = datetime.fromisoformat(p['timestamp'].replace('Z', '+00:00')).astimezone(timezone.utc).isoformat()
     return hashlib.sha256(json.dumps(p, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def services_digest(services):
+    return hashlib.sha256(json.dumps(canonical_services(services), sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
 def command(argv):

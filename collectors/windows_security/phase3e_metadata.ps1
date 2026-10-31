@@ -15,19 +15,31 @@ function New-SecurityTrialReader([DateTime]$Cutoff) {
     return $reader
 }
 
+function Get-SecurityTrialRemaining($Clock, [double]$Limit) {
+    $remaining = $Limit - $Clock.Elapsed.TotalSeconds
+    if ($remaining -le 0) { throw 'trial_deadline' }
+    return $remaining
+}
+
 function Invoke-SecurityTrialCapture($Config) {
     if (-not (Test-SecurityToken)) { throw 'token_check' }
     if ($Config.limit -ne 10 -or $null -ne $Config.cursor -or $Config.phase -cne '3e') { throw 'trial_scope' }
+    $seconds = [double]$Config.capture_timeout_seconds
+    if ([double]::IsNaN($seconds) -or [double]::IsInfinity($seconds) -or $seconds -le 0 -or $seconds -gt 45) { throw 'trial_deadline' }
+    $clock = [Diagnostics.Stopwatch]::StartNew()
     if ([string]$Config.cutoff_utc -cnotmatch '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{7}Z$') { throw 'trial_window' }
     $cutoff = [DateTime]::ParseExact($Config.cutoff_utc, "yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]'AssumeUniversal,AdjustToUniversal')
     $reader = $null; $last = [long]0
     $rows = [Collections.Generic.List[object]]::new()
     try {
+        $null = Get-SecurityTrialRemaining $clock $seconds
         $reader = New-SecurityTrialReader $cutoff
         for ($i=0; $i -lt 10; $i++) {
-            $event = $reader.ReadEvent([TimeSpan]::FromSeconds(2))
+            $remaining = Get-SecurityTrialRemaining $clock $seconds
+            $event = $reader.ReadEvent([TimeSpan]::FromSeconds([Math]::Min(2,$remaining)))
             if ($null -eq $event) { break }
             try {
+                $null = Get-SecurityTrialRemaining $clock $seconds
                 $row = Read-SecurityMetadata $event
                 $metadata = $row.metadata
                 $stamp = [DateTime]::ParseExact($metadata.timestamp, "yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]'AssumeUniversal,AdjustToUniversal')

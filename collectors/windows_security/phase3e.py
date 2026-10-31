@@ -15,11 +15,13 @@ MAX_EVENTS = 10
 MAX_POSTS = 50
 MAX_ATTEMPTS = 5
 DELIVERY_SECONDS = 60
+RUN_SECONDS = 300
+CLEANUP_RESERVE_SECONDS = 60
 PAYLOAD_FIELDS = {'source_event_id', 'timestamp', 'service', 'event_type', 'severity', 'source_ip', 'username', 'message'}
 STOP_CODES = {'preflight_failed', 'state_exists', 'baseline_changed', 'source_validation_failed',
               'privacy_failed', 'destination_mismatch', 'recovery_failed', 'delivery_deadline',
               'delivery_budget', 'ack_mismatch', 'delivery_uncertain', 'delivery_blocked',
-              'verification_failed', 'duplicate_incomplete', 'interrupted', 'state_failed', 'cleanup_failed'}
+              'verification_failed', 'duplicate_incomplete', 'interrupted', 'state_failed', 'cleanup_failed', 'run_deadline'}
 
 
 class StopTrial(Exception):
@@ -29,6 +31,19 @@ class StopTrial(Exception):
 def require(condition, code):
     if not condition:
         raise StopTrial(code)
+
+
+class RunDeadline:
+    """One monotonic budget: 240s work, then at most 60s reserved cleanup."""
+    def __init__(self, clock):
+        self.clock = clock
+        self.end = clock() + RUN_SECONDS
+        self.work_end = self.end - CLEANUP_RESERVE_SECONDS
+
+    def remaining(self, maximum=RUN_SECONDS, *, cleanup=False):
+        value = (self.end if cleanup else self.work_end) - self.clock()
+        require(value > 0, 'run_deadline')
+        return min(maximum, value)
 
 
 def utc_wire(value):
@@ -74,11 +89,13 @@ class BudgetSender:
         self.proof = False
 
     def remaining(self):
+        budget = getattr(self.backend, 'run_budget', None)
+        available = budget.remaining(10.0) if budget is not None else 10.0
         if self.deadline is None:
-            return 10.0
+            return available
         remaining = self.deadline - self.clock()
         require(remaining > 0, 'delivery_deadline')
-        return min(10.0, remaining)
+        return min(available, remaining)
 
     def idempotency_ready(self):
         try:
@@ -132,34 +149,50 @@ def run_trial(state_dir, host_alias, generation, backend, *, clock=time.monotoni
     box = None
     lock = None
     stage = 'preflight_failed'
+    budget = RunDeadline(clock)
+    backend.run_budget = budget
+    cleanup_phase = False
+
+    def step(function, *args):
+        budget.remaining()
+        value = function(*args)
+        budget.remaining()
+        return value
+
     try:
-        backend.authorize()  # Production: both existing Python gates, no override.
+        step(backend.authorize)  # Production: both existing Python gates, no override.
         require(bool(re.fullmatch(r'[a-z0-9-]{1,48}', host_alias)), 'preflight_failed')
         require(bool(re.fullmatch(r'phase3e-[a-z0-9-]{1,40}', generation)), 'preflight_failed')
         path = Path(state_dir)
         require(not path.exists() and not path.is_symlink(), 'state_exists')
-        backend.local_preflight(path)
-        backend.check_identity(host_alias, generation)
+        step(backend.local_preflight, path)
+        step(backend.check_identity, host_alias, generation)
+        budget.remaining()
         path.mkdir(mode=0o700)  # Atomic exclusive creation; never mkdir(exist_ok=True).
-        backend.check_state_access(path)
+        step(backend.check_state_access, path)
         lock = os.open(path / 'collector.lock', os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         box = win.open_outbox(path / 'outbox.sqlite3', synthetic=backend.synthetic)
+        # No unbounded lock retry or SQL loop; never interrupt an atomic commit.
+        box.db.execute('PRAGMA busy_timeout=1000')
+        box.db.set_progress_handler(lambda: int(clock() >= (budget.end if cleanup_phase else budget.work_end)), 1000)
         box.db.executescript('CREATE TABLE trial(name TEXT PRIMARY KEY,value TEXT NOT NULL);'
                              'CREATE TABLE post_ledger(id INTEGER PRIMARY KEY,source_event_id TEXT NOT NULL,kind TEXT NOT NULL);')
         save(box, 'capture_started', False)
         save(box, 'capture_complete', False)
         bind_delivery(box, 'ssm')
-        baseline = backend.preflight()  # Identity, SSM, ready, database, services, recovery.
+        baseline = step(backend.preflight)  # All readiness checks before capture.
         save(box, 'baseline', baseline)
         save(box, 'preflight_complete', True)
         cutoff = now()
         upper, lower = utc_wire(cutoff), utc_wire(cutoff - timedelta(hours=24))
         save(box, 'cutoff_utc', upper)
         stage = 'source_validation_failed'
+        budget.remaining()
         save(box, 'capture_started', True)  # FULL synchronous commit before the API call.
-        records = backend.capture(upper, MAX_EVENTS)
+        records = step(backend.capture, upper, MAX_EVENTS)
         require(isinstance(records, list) and len(records) <= MAX_EVENTS, stage)
         for row in records:
+            budget.remaining()
             m = row['metadata']
             require(m['provider'] == win.PROVIDER and m['channel'] == 'Security'
                     and type(m['event_id']) is int and m['event_id'] in win.EVENTS
@@ -169,6 +202,7 @@ def run_trial(state_dir, host_alias, generation, backend, *, clock=time.monotoni
                     and (m['event_id'] != 4688 or 'logon_type' not in m), stage)
             require(m['event_id'] != 4624 or m.get('logon_type') in (2, 7, 10, 11), stage)
             report['counts'][str(m['event_id'])]['read'] += 1
+        budget.remaining()
         count = win.stage_metadata_batch(box, records, host_alias, generation, synthetic=backend.synthetic)
         require(count == len(records), stage)
         if count:
@@ -185,7 +219,7 @@ def run_trial(state_dir, host_alias, generation, backend, *, clock=time.monotoni
         for p in payloads:
             report['counts'][kind_to_id[p['event_type']]]['staged'] += 1
         stage = 'baseline_changed'
-        backend.before_delivery(baseline, payloads)  # Exact baseline and all K absent.
+        step(backend.before_delivery, baseline, payloads)  # Exact baseline and all K absent.
         if not count:
             report.update(status='inconclusive_no_events', stop_reason='none', baseline_verified=True)
         else:
@@ -206,14 +240,14 @@ def run_trial(state_dir, host_alias, generation, backend, *, clock=time.monotoni
             for p in payloads:
                 report['counts'][kind_to_id[p['event_type']]]['acked'] += 1
             stage = 'verification_failed'
-            first = backend.verify(baseline, payloads, receipts)
+            first = step(backend.verify, baseline, payloads, receipts)
             proof = next((p for p in payloads if box.db.execute('SELECT count(*) FROM post_ledger WHERE source_event_id=?', (p['source_event_id'],)).fetchone()[0] < MAX_ATTEMPTS), None)
             require(proof is not None, 'duplicate_incomplete')
             sender.proof = True
             stage = 'duplicate_incomplete'
             reply = sender(proof)  # Exact durable body; never un-ACK or recapture.
             require(reply['event_id'] == receipts[proof['source_event_id']], 'ack_mismatch')
-            second = backend.verify(baseline, payloads, receipts)
+            second = step(backend.verify, baseline, payloads, receipts)
             require(first == second, 'verification_failed')  # No changed/extra rows on replay.
             report.update(status='success', stop_reason='none', duplicate_verified=True, baseline_verified=True)
             for p in payloads:
@@ -223,18 +257,39 @@ def run_trial(state_dir, host_alias, generation, backend, *, clock=time.monotoni
     except StopTrial as exc:
         report['stop_reason'] = str(exc) if str(exc) in STOP_CODES else stage
     except Exception:
-        report['stop_reason'] = stage  # No input values, native messages or exceptions rendered.
+        report['stop_reason'] = 'run_deadline' if clock() >= budget.work_end else stage
     finally:
+        cleanup_phase = True
+        evidence_ok = True
         try:
+            budget.remaining(cleanup=True)
+            # Save owned identifiers before bounded teardown consumes the budget.
+            tunnel = getattr(backend, 'tunnel', None)
+            owned = dict(command_id=getattr(backend, 'command_id', None),
+                         pending_session=getattr(tunnel, 'session_id', None),
+                         pending_port=getattr(tunnel, 'port', None),
+                         process_id=getattr(getattr(tunnel, 'process', None), 'pid', None))
+            owned = {k: v for k, v in owned.items() if type(v) in (str, int)}
+            if box is not None and owned:
+                save(box, 'cleanup_reconciliation', owned)
+        except BaseException:
+            evidence_ok = False
+        try:
+            # Teardown must still run if recording reconciliation failed.
             require(backend.close() is True, 'cleanup_failed')
+            budget.remaining(cleanup=True)
+            require(evidence_ok, 'cleanup_failed')
             report['cleanup_ok'] = True
         except BaseException:
             report.update(status='stopped', stop_reason='cleanup_failed', cleanup_ok=False)
         if box is not None:
             try:
+                budget.remaining(cleanup=True)
                 reconciliation = {k: getattr(backend, k) for k in ('pending_session', 'pending_port', 'command_id') if getattr(backend, k, None)}
                 if reconciliation:
                     save(box, 'cleanup_reconciliation', reconciliation)
+                elif report['cleanup_ok']:
+                    save(box, 'cleanup_reconciliation', {})
                 report['posts'] = box.db.execute('SELECT count(*) FROM post_ledger').fetchone()[0]
                 # ACK counts also survive a stopped/partial trial.
                 for key in report['counts']:
@@ -255,6 +310,8 @@ def run_trial(state_dir, host_alias, generation, backend, *, clock=time.monotoni
                 os.close(lock)  # Keep the latch/lock file as retained trial evidence.
             except Exception:
                 report.update(status='stopped', stop_reason='cleanup_failed', cleanup_ok=False)
+        if clock() >= budget.end:
+            report.update(status='stopped', stop_reason='run_deadline', cleanup_ok=False)
     return report
 
 

@@ -1,5 +1,9 @@
 # Phase 3E: one-time real Windows telemetry delivery — approval plan
 
+> Historical v1 description/results. The local [release candidate v2 review](PHASE3E_RC_V2_REVIEW.md)
+> supersedes code hashes, approval scope, mount comparisons and whole-run deadline.
+> No live approval is granted by either version.
+
 Status: **implementation prepared with synthetic tests; no live approval or execution**. Real collection and all AWS
 transmission remain disabled. This document authorizes no event reads, AWS calls,
 gate changes, deployment, push, Windows changes or legacy-state migration.

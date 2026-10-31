@@ -47,7 +47,14 @@ public class EReader:IDisposable {
 function New-SecuritySelector([bool]$LogonOnly){$s=[ESelector]::new();$s.Logon=$LogonOnly;$script:selectors.Add($s);return $s}
 function Test-SecurityToken {return $script:token}
 function New-SecurityTrialReader([DateTime]$Cutoff){$script:created++;return $script:reader}
-foreach($case in @('zero','one','ten','eleven_available','bad_type','future','too_old','naive','bad_order','bad_bookmark','token','limit','cursor','phase')) {
+$script:remainingOriginal=(Get-Command Get-SecurityTrialRemaining).ScriptBlock
+function Get-SecurityTrialRemaining($Clock,[double]$Limit){
+ $script:remainingChecks++
+ if($script:currentCase -eq 'deadline_after_first' -and $script:remainingChecks -ge 3){throw 'trial_deadline'}
+ & $script:remainingOriginal $Clock $Limit
+}
+foreach($case in @('zero','one','ten','eleven_available','bad_type','future','too_old','naive','bad_order','bad_bookmark','token','limit','cursor','phase','deadline_zero','deadline_after_first')) {
+ $script:currentCase=$case;$script:remainingChecks=0
  $script:token=$case -ne 'token';$script:created=0
  $script:selectors=[Collections.Generic.List[ESelector]]::new()
  $script:reader=[EReader]::new()
@@ -69,7 +76,8 @@ foreach($case in @('zero','one','ten','eleven_available','bad_type','future','to
   if($case -eq 'bad_order'){$records[1].Metadata[3]=[long]1;$records[1].Bookmark=$records[0].Bookmark}
   if($case -eq 'bad_bookmark'){$records[0].Bookmark=New-SecurityBookmark '<invalid'}
  }
- $config=[pscustomobject]@{phase='3e';limit=10;cursor=$null;cutoff_utc='2026-10-30T20:00:00.0000000Z'}
+ $config=[pscustomobject]@{phase='3e';limit=10;cursor=$null;cutoff_utc='2026-10-30T20:00:00.0000000Z';capture_timeout_seconds=45}
+ if($case -eq 'deadline_zero'){$config.capture_timeout_seconds=0}
  if($case -eq 'limit'){$config.limit=11}
  if($case -eq 'cursor'){$config.cursor=@{record_id=1}}
  if($case -eq 'phase'){$config.phase='wrong'}
@@ -80,6 +88,8 @@ foreach($case in @('zero','one','ten','eleven_available','bad_type','future','to
  if(-not $failed){Assert-Trial ($rows.Count -eq [Math]::Min(10,$count)) 'total_cap'}
  Assert-Trial ($script:created -le 1) 'one_query'
  Assert-Trial ($script:reader.Calls -le 10) 'no_eleventh_probe'
+ if($case -eq 'deadline_zero'){Assert-Trial ($script:created -eq 0) 'expired_before_query'}
+ if($case -eq 'deadline_after_first'){Assert-Trial ($script:reader.Calls -eq 1) 'no_read_after_deadline'}
  if($script:created -eq 1){
   Assert-Trial $script:reader.Disposed 'reader_disposed'
   for($i=0;$i -lt [Math]::Min($script:reader.Calls,$count);$i++){Assert-Trial $records[$i].Disposed 'record_disposed'}

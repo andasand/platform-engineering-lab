@@ -1,0 +1,13 @@
+{
+  "collectors/windows_security/collector.py": "5671da6c1809da70369729eee54b01691db358dc86aa204bdf30a55f0d4632fb",
+  "collectors/windows_security/local_transport.py": "0233d18887aac6cc624199ac5bd7537dce2c305418e78a2ae19c2f8b1f666f2b",
+  "collectors/windows_security/phase3b.py": "b937bca3063f322180a7e6b9403d8a2643f68a281122b9cc0198e190ca87c7e9",
+  "collectors/windows_security/phase3e.py": "fbde86e62c50fac82d07592e1bee3088f62e4754e493c9a8edb74be68d98c8c5",
+  "collectors/windows_security/phase3e_live.py": "7455a2c970340b2298ca4f5251d6a149b2776b5ee48588eff8847267076b4d02",
+  "collectors/windows_security/phase3e_metadata.ps1": "a77d3bd3a4384046188a407215152d5af7ced8673e3f7c98df7eaf8929feb28a",
+  "collectors/windows_security/phase3e_remote.py": "d3372254ba9f7604f4716ec709eea84e4e49822023cfb4c802b6000885f90abe",
+  "collectors/windows_security/read_security_events.ps1": "7cd5a96c4f7c831e8f209c1c2f82cea15d5cbf2db5067dfe765a336d4df1f134",
+  "collectors/windows_security/security_metadata.ps1": "718c9d4d9278df36905ebf2deb3e2099d81e3680004575fc9dd7ac9661419070",
+  "collectors/windows_security/ssm_transport.py": "d47a2b654c10f662aa05e7eb18b4a1572d05e1b7fb49d77c610a376327999df8",
+  "collectors/windows_security/windows_events.py": "7e84708ff0b4b4d3326e5631431956c5672a5926ee116ef48007cb4992456bcb"
+}

@@ -42,13 +42,13 @@
     "collectors/windows_security/collector.py": "5671da6c1809da70369729eee54b01691db358dc86aa204bdf30a55f0d4632fb",
     "collectors/windows_security/local_transport.py": "0233d18887aac6cc624199ac5bd7537dce2c305418e78a2ae19c2f8b1f666f2b",
     "collectors/windows_security/phase3b.py": "b937bca3063f322180a7e6b9403d8a2643f68a281122b9cc0198e190ca87c7e9",
-    "collectors/windows_security/phase3e.py": "4f451af3b0cfea17d38b57ab580d37e4ebbc35aca29b80efc5e5a0d6dd42faf7",
-    "collectors/windows_security/phase3e_live.py": "320ff819eb354c83004af358c27f6131287fa338de8ee55c93c7ed6dffb74679",
-    "collectors/windows_security/phase3e_metadata.ps1": "18f2b15f39e5425e330dd3a6f347acf9d3c50de48788bbc9c400522b3626de59",
-    "collectors/windows_security/phase3e_remote.py": "50915986a9e8ceddc8316d897832af13350fd4ca97527b14d63b2037b5d607e2",
+    "collectors/windows_security/phase3e.py": "5d5ac7997f041833242d867ba949a4154250e7d81cd3f21c2e386b84c6540e52",
+    "collectors/windows_security/phase3e_live.py": "23fa9b5868cf4d8a960bd02c83c404f5273a5c5f227a032604a5c82c3bf4fdc9",
+    "collectors/windows_security/phase3e_metadata.ps1": "a77d3bd3a4384046188a407215152d5af7ced8673e3f7c98df7eaf8929feb28a",
+    "collectors/windows_security/phase3e_remote.py": "02683073a74bbfc6d4a8fe85d2368bcd2a80fa57d6e15fcf5bbba3257e5a7309",
     "collectors/windows_security/read_security_events.ps1": "7cd5a96c4f7c831e8f209c1c2f82cea15d5cbf2db5067dfe765a336d4df1f134",
     "collectors/windows_security/security_metadata.ps1": "718c9d4d9278df36905ebf2deb3e2099d81e3680004575fc9dd7ac9661419070",
-    "collectors/windows_security/ssm_transport.py": "656e062c67d20ed0fe5eea06ab939c25dbb21be2b5c8c958b28ffef96ed09f7c",
+    "collectors/windows_security/ssm_transport.py": "d47a2b654c10f662aa05e7eb18b4a1572d05e1b7fb49d77c610a376327999df8",
     "collectors/windows_security/windows_events.py": "7e84708ff0b4b4d3326e5631431956c5672a5926ee116ef48007cb4992456bcb"
   },
   "destination": {
@@ -71,6 +71,10 @@
     "restore_evidence_path": "<existing approved restore JSON>",
     "restore_evidence_sha256": "<SHA-256>"
   },
-  "scope": "phase3e-one-shot-v1",
+  "run_limits": {
+    "cleanup_reserve_seconds": 60,
+    "total_seconds": 300
+  },
+  "scope": "phase3e-one-shot-v2",
   "state_dir": "<absolute new directory under LOCALAPPDATA/PlatformEngineeringLab/phase3e>"
 }
