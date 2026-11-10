@@ -1,0 +1,12 @@
+# Use only for the first successful initialization of an empty data directory.
+# Recreate immediately with compose.yaml alone after authenticated verification.
+services:
+  elasticsearch:
+    environment:
+      ELASTIC_PASSWORD_FILE: /run/secrets/elastic_password
+    secrets:
+      - elastic_password
+
+secrets:
+  elastic_password:
+    file: /run/platform-lab-elasticsearch/elastic-password

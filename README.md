@@ -1,5 +1,10 @@
 # Platform Engineering Lab
 
+> **Archived 2026-11-10.** This repository is retained as a learning record and
+> infrastructure reference. The AWS lab is approved for permanent retirement;
+> do not run its deployment or lifecycle commands without a new review. See the
+> [retirement handoff](docs/RETIREMENT_HANDOFF.md).
+
 Phase 3's synthetic-only Windows security collector prototype and proposed private
 SSM transport are documented in [the collector design](docs/PHASE3_WINDOWS_COLLECTOR.md).
 The proposed additive ingestion migration and rollout compatibility are in
@@ -382,6 +387,50 @@ and [Grafana provisioning](https://grafana.com/docs/grafana/latest/administratio
 ---
 
 ## AWS deployment with Terraform
+
+### Cost-controlled AWS lab lifecycle
+
+After the reviewed Terraform lifecycle resources are applied, use the Linux/WSL2
+scripts from the repository root. They use the local `platform-lab` AWS profile;
+they never store AWS credentials.
+
+```bash
+./scripts/lab-start.sh
+./scripts/lab-start.sh --protect-only
+./scripts/lab-start.sh --extend-hours 4
+./scripts/lab-stop.sh
+```
+
+Start verifies account `598387452073`, profile `platform-lab`, and region
+`us-east-2`; discovers only the fixed application instance and the uniquely
+tagged Elasticsearch instance; creates the four-hour AWS Scheduler safeguard;
+then starts EC2 and checks EC2, SSM, PostgreSQL, FastAPI, Prometheus, Grafana,
+and Elasticsearch readiness. If Elasticsearch has not been provisioned, the
+application operates alone. If its EC2 exists but no Elasticsearch container is
+deployed, the script reports `not-deployed` without treating it as healthy.
+`--protect-only` arms a fresh four-hour AWS deadline for an existing instance
+without starting or stopping EC2 and without changing container state.
+
+Stop shuts application writers down first, Prometheus and Grafana next,
+PostgreSQL last, and Elasticsearch independently. It uses container stop—not
+Compose down—and preserves PostgreSQL records, named Docker volumes, and EBS.
+
+Read-only status checks:
+
+```bash
+aws sts get-caller-identity --profile platform-lab
+aws ec2 describe-instances --profile platform-lab --region us-east-2 \
+  --instance-ids i-0ae38585502b57a05 \
+  --query 'Reservations[].Instances[].{Id:InstanceId,State:State.Name,PrivateIp:PrivateIpAddress}'
+aws ssm describe-instance-information --profile platform-lab --region us-east-2 \
+  --query 'InstanceInformationList[].{Id:InstanceId,Ping:PingStatus}'
+aws scheduler list-schedules --profile platform-lab --region us-east-2 \
+  --group-name platform-engineering-lab-lifecycle
+terraform -chdir=infra/terraform/aws output
+```
+
+See [`infra/terraform/aws/README.md`](infra/terraform/aws/README.md) for IAM
+prerequisites, deadline behavior, deployment review, backup, and recovery details.
 
 The [AWS infrastructure guide](infra/terraform/aws/README.md) contains a
 single-host Terraform configuration, an AWS-only Compose override, deployment

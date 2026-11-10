@@ -1,0 +1,100 @@
+name: platform-engineering-lab-elasticsearch
+
+services:
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.19.24@sha256:7a3639ce96811cdc2cf7449c32a0ff7a2784d02642c30123135ff5bde7345e2c
+    platform: linux/amd64
+    user: "1000:0"
+    restart: unless-stopped
+    stop_grace_period: 2m
+    ports:
+      - name: https
+        target: 9200
+        published: "443"
+        host_ip: 10.42.1.50
+        protocol: tcp
+    volumes:
+      - type: bind
+        source: /srv/elasticsearch/data
+        target: /usr/share/elasticsearch/data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /srv/elasticsearch/config/elasticsearch.yml
+        target: /usr/share/elasticsearch/config/elasticsearch.yml
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /srv/elasticsearch/config/heap.options
+        target: /usr/share/elasticsearch/config/jvm.options.d/heap.options
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /srv/elasticsearch/certs/ca.crt
+        target: /usr/share/elasticsearch/config/certs/ca.crt
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /srv/elasticsearch/certs/elasticsearch.crt
+        target: /usr/share/elasticsearch/config/certs/elasticsearch.crt
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /srv/elasticsearch/certs/elasticsearch.key
+        target: /usr/share/elasticsearch/config/certs/elasticsearch.key
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          status=$$(curl --silent --show-error
+          --output /dev/null --write-out '%{http_code}'
+          --cacert /usr/share/elasticsearch/config/certs/ca.crt
+          'https://localhost:9200/') &&
+          test "$$status" = 401
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 90s
+    mem_limit: 3g
+    mem_reservation: 2g
+    cpus: 1.5
+    pids_limit: 2048
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 65535
+        hard: 65535
+      nproc:
+        soft: 4096
+        hard: 4096
+    cap_drop:
+      - ALL
+    cap_add:
+      - IPC_LOCK
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    networks:
+      - elasticsearch
+
+networks:
+  elasticsearch:
+    # Docker does not create a functional published-port mapping from an
+    # internal bridge. AWS SG ingress still limits 443 to the application SG,
+    # and the host SG limits egress to HTTPS.
+    internal: false

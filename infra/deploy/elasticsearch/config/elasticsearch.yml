@@ -1,0 +1,28 @@
+cluster.name: platform-engineering-lab
+node.name: elasticsearch-01
+discovery.type: single-node
+
+http.host: 0.0.0.0
+http.port: 9200
+transport.host: 127.0.0.1
+transport.port: 9300
+
+path.data: /usr/share/elasticsearch/data
+
+xpack.security.enabled: true
+xpack.security.autoconfiguration.enabled: false
+xpack.security.enrollment.enabled: false
+xpack.security.http.ssl.enabled: true
+xpack.security.http.ssl.key: certs/elasticsearch.key
+xpack.security.http.ssl.certificate: certs/elasticsearch.crt
+xpack.security.http.ssl.certificate_authorities:
+  - certs/ca.crt
+xpack.security.transport.ssl.enabled: true
+xpack.security.transport.ssl.verification_mode: certificate
+xpack.security.transport.ssl.key: certs/elasticsearch.key
+xpack.security.transport.ssl.certificate: certs/elasticsearch.crt
+xpack.security.transport.ssl.certificate_authorities:
+  - certs/ca.crt
+
+bootstrap.memory_lock: true
+xpack.ml.enabled: false

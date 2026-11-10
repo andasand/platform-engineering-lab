@@ -1,0 +1,13 @@
+#!/bin/bash
+set -u
+name=${*: -1}
+case "$name" in
+  lab_lifecycle_document_name) echo platform-engineering-lab-lifecycle ;;
+  lab_scheduler_group_name) echo platform-engineering-lab-lifecycle ;;
+  lab_scheduler_role_arn) echo arn:aws:iam::598387452073:role/platform-engineering-lab-scheduler ;;
+  elasticsearch_instance_id)
+    [[ ${MOCK_MISSING_ES:-false} == true ]] && exit 1
+    echo i-0123456789abcdef0
+    ;;
+  *) exit 1 ;;
+esac

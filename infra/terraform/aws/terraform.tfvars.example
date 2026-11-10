@@ -7,6 +7,9 @@ root_volume_gib     = 30
 allowed_account_ids = []
 # Pin the Amazon Linux 2023 x86_64 AMI from the reviewed plan.
 ami_id = null
+# Reviewed Amazon Linux 2023 x86_64 AMI for the Elasticsearch host.
+elasticsearch_ami_id = "ami-02dae70ab25064279"
+enable_elasticsearch_instance = false
 # Optional, account-wide alert; not a hard cap. No budget without an email.
 budget_email       = ""
 monthly_budget_usd = 25

@@ -190,6 +190,69 @@ These commands are instructions, not authorization to execute them now. Apply
 starts billable resources. This implementation intentionally contains no
 `local-exec`, Terraform deployment provisioner, or automated apply step.
 
+## Cost-controlled lab lifecycle
+
+After the reviewed lifecycle resources have been applied, operate the lab from
+the repository root with:
+
+```bash
+scripts/lab-start.sh
+scripts/lab-start.sh --protect-only
+scripts/lab-start.sh --extend-hours 4
+scripts/lab-stop.sh
+scripts/verify-lab-lifecycle-iam.sh
+```
+
+The IAM verifier is read-only. It simulates the Scheduler role's exact
+`StopInstances` and `SendCommand` permissions with
+`aws:RequestedRegion=us-east-2`, which is required to evaluate the managed
+Organizations region policy correctly.
+
+`lab-start.sh` verifies account `598387452073`, the fixed application instance,
+and Terraform ownership tags before it mutates anything. At runtime it uses the
+AWS CLI—not the Terraform binary or local state—to validate the tagged SSM
+document, Scheduler group, and unique Scheduler role, and to discover EC2.
+The application must match the fixed instance ID plus its exact `Project`,
+`ManagedBy`, and `Name` tags. Elasticsearch must uniquely match its exact
+`Project`, `ManagedBy`, `Name`, and `Role` tags. Zero Elasticsearch matches is
+allowed before provisioning; multiple matches are rejected.
+If the Elasticsearch EC2 host exists before its container is deployed, startup
+reports `ELASTICSEARCH_STATUS=not-deployed`, keeps the host protected by its
+shutdown deadline, and continues without claiming Elasticsearch is healthy.
+
+Every start creates or updates two one-time EventBridge Scheduler actions per
+provisioned instance. The first asks the SSM lifecycle document to stop services
+gracefully five minutes before the deadline. The second calls `StopInstances`
+for that exact instance at the four-hour deadline and is retained even if SSM
+health verification later fails. The schedules run in AWS independently of the
+operator laptop and delete themselves after invocation. `--extend-hours` adds an
+explicit 1-12 hours to existing deadlines, subject to a 24-hour-from-now limit;
+it never starts an instance.
+`--protect-only` installs a fresh four-hour deadline for an existing instance
+without changing EC2 or container state. The hard EC2 stop schedule is always
+created or updated before the best-effort graceful SSM shutdown schedule.
+
+The dedicated Elasticsearch EC2 host is opt-in through
+`enable_elasticsearch_instance`. It remains disabled on the FREE account because
+the reviewed `t3.medium` is not Free Tier eligible; the existing encrypted data
+volume remains managed and protected from destruction.
+
+The application shutdown stops writers and observability services before
+PostgreSQL. It uses `docker compose stop`, never `down`, `down -v`, volume
+removal, schema initialization, or record mutation. Elasticsearch is selected
+only by its Compose service label. Manual stop refuses to issue the EC2 stop for
+a target whose graceful SSM command failed, while continuing independent
+targets and reporting a partial failure.
+
+The operator identity needs read access to STS, EC2, SSM documents and tags,
+Scheduler groups/schedules and tags, and IAM role names/tags; start/stop on the
+two reviewed instance IDs; SSM
+`SendCommand`/command-status access for the lifecycle document; Scheduler
+get/create/update/delete access within the lifecycle schedule group; and
+`iam:PassRole` restricted to `lab_scheduler_role_arn` with
+`iam:PassedToService=scheduler.amazonaws.com`. Credentials remain in the normal
+AWS profile/SSO chain and are never stored by these scripts.
+
 ## Connect and deploy applications
 
 Terraform user data installs Docker, Git, Python 3, Docker Compose v5.1.1,

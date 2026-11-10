@@ -1,0 +1,124 @@
+#!/bin/bash
+set -u
+printf '%s\n' "$*" >>"${MOCK_AWS_LOG:?}"
+
+while [[ ${1:-} == --profile || ${1:-} == --region ]]; do
+  shift 2
+done
+service=${1:-}
+operation=${2:-}
+shift 2 || true
+args=" $* "
+app_id=i-0ae38585502b57a05
+es_id=i-0123456789abcdef0
+
+value_after() {
+  local key=$1
+  shift
+  while (( $# )); do
+    if [[ $1 == "$key" ]]; then
+      printf '%s\n' "${2:-}"
+      return
+    fi
+    shift
+  done
+}
+
+case "$service:$operation" in
+  sts:get-caller-identity)
+    echo "${MOCK_ACCOUNT:-598387452073}"
+    ;;
+  ec2:describe-instances)
+    instance_id=$(value_after --instance-ids "$@")
+    if [[ -n $instance_id ]]; then
+      if [[ $args == *State.Name* ]]; then
+        if [[ $instance_id == "$app_id" ]]; then
+          echo "${MOCK_APP_STATE:-stopped}"
+        else
+          echo "${MOCK_ES_STATE:-stopped}"
+        fi
+      else
+        echo "$instance_id"
+      fi
+    elif [[ $args == *'Name=tag:Role,Values=elasticsearch'* ]]; then
+      if [[ ${MOCK_MISSING_ES:-false} != true ]]; then echo "$es_id"; fi
+    elif [[ ${MOCK_MULTIPLE_APP:-false} == true ]]; then
+      echo "$app_id i-0bbbbbbbbbbbbbbbb"
+    elif [[ ${MOCK_WRONG_APP:-false} == true ]]; then
+      echo 'i-0bbbbbbbbbbbbbbbb'
+    else
+      echo "$app_id"
+    fi
+    ;;
+  ec2:start-instances)
+    instance_id=$(value_after --instance-ids "$@")
+    if [[ ${MOCK_START_FAILURE:-false} == true && $instance_id == "$es_id" ]]; then
+      echo 'Simulated StartInstances failure' >&2
+      exit 88
+    fi
+    echo '{}'
+    ;;
+  ec2:stop-instances|ec2:wait)
+    echo '{}'
+    ;;
+  iam:simulate-principal-policy)
+    echo 'allowed True'
+    ;;
+  iam:list-roles)
+    echo 'platform-engineering-lab-sched-7e2c3e68a440e82077f1fcf685 arn:aws:iam::598387452073:role/platform-engineering-lab-sched-7e2c3e68a440e82077f1fcf685'
+    ;;
+  iam:list-role-tags)
+    if [[ $args == *ManagedBy* ]]; then echo Terraform; else echo platform-engineering-lab; fi
+    ;;
+  ssm:describe-document)
+    echo 'platform-engineering-lab-lifecycle Active'
+    ;;
+  ssm:list-tags-for-resource)
+    if [[ $args == *ManagedBy* ]]; then echo Terraform; else echo platform-engineering-lab; fi
+    ;;
+  ssm:describe-instance-information)
+    if [[ ${MOCK_SSM_TIMEOUT:-false} == true ]]; then
+      echo ConnectionLost
+    else
+      echo Online
+    fi
+    ;;
+  ssm:send-command)
+    instance_id=$(value_after --instance-ids "$@")
+    if [[ $instance_id == "$es_id" ]]; then echo cmd-es; else echo cmd-app; fi
+    ;;
+  ssm:wait)
+    ;;
+  ssm:get-command-invocation)
+    command_id=$(value_after --command-id "$@")
+    if [[ $args == *StandardOutputContent* ]]; then
+      echo 'SERVICE_STATUS=healthy'
+    elif [[ ${MOCK_PARTIAL_FAILURE:-false} == true && $command_id == cmd-es ]]; then
+      echo 'Failed SimulatedFailure'
+    else
+      echo 'Success Success'
+    fi
+    ;;
+  scheduler:get-schedule)
+    if [[ $args == *ScheduleExpression* ]]; then
+      echo "at(${MOCK_OLD_DEADLINE:-2026-11-01T08:00:00})"
+    elif [[ ${MOCK_SCHEDULE_EXISTS:-true} == true ]]; then
+      echo '{}'
+    else
+      exit 254
+    fi
+    ;;
+  scheduler:get-schedule-group)
+    echo 'arn:aws:scheduler:us-east-2:598387452073:schedule-group/platform-engineering-lab-lifecycle ACTIVE'
+    ;;
+  scheduler:list-tags-for-resource)
+    if [[ $args == *ManagedBy* ]]; then echo Terraform; else echo platform-engineering-lab; fi
+    ;;
+  scheduler:create-schedule|scheduler:update-schedule|scheduler:delete-schedule)
+    echo '{}'
+    ;;
+  *)
+    echo "Unexpected mock AWS operation: $service $operation" >&2
+    exit 90
+    ;;
+esac

@@ -54,6 +54,32 @@ variable "ami_id" {
   }
 }
 
+variable "elasticsearch_ami_id" {
+  description = "Pin the reviewed Amazon Linux 2023 x86_64 AMI for the dedicated Elasticsearch host. Null discovers the current AWS-published AMI during plan."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.elasticsearch_ami_id == null ? true : can(regex("^ami-[0-9a-f]+$", var.elasticsearch_ami_id))
+    error_message = "elasticsearch_ami_id must be null or an AMI ID."
+  }
+}
+
+variable "enable_elasticsearch_instance" {
+  description = "Create the dedicated Elasticsearch EC2 host and attach its preserved data volume. Keep false on the FREE account until an eligible design is reviewed."
+  type        = bool
+  default     = false
+}
+
+variable "elasticsearch_private_ip" {
+  description = "Stable private IPv4 address for the Elasticsearch HTTPS certificate and application endpoint."
+  type        = string
+  default     = "10.42.1.50"
+  validation {
+    condition     = can(cidrhost("${var.elasticsearch_private_ip}/32", 0)) && startswith(var.elasticsearch_private_ip, "10.42.1.")
+    error_message = "Use an IPv4 address inside the existing 10.42.1.0/24 subnet."
+  }
+}
+
 variable "root_volume_gib" {
   description = "Encrypted gp3 root disk containing Docker images and ALL persistent Docker volumes."
   type        = number
