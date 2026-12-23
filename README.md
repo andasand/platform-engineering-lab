@@ -762,3 +762,7 @@ The repository will expand as additional platform capabilities are introduced.
 - Kubernetes Documentation
 - kind Documentation
 - Cilium Documentation
+
+## Capstone-style project documentation
+
+See the [capstone dossier](docs/capstone/README.md) for the project question, evidence, requirements, architecture diagram, ethical and sustainability considerations, illustrative code, evaluation plan and reflection. This is a documentation framework; it does not imply course approval or validated deployment.
